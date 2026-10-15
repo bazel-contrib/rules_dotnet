@@ -26,7 +26,14 @@ matrix:
       ],
     ]
   e2e_working_directory:
-    ["e2e/net8.0", "e2e/net9.0", "e2e/net10.0", "e2e/net11.0", "e2e/web_sdk"]
+    [
+      "e2e/net8.0",
+      "e2e/net9.0",
+      "e2e/net10.0",
+      "e2e/net11.0",
+      "e2e/web_sdk",
+      "e2e/gazelle_net10.0",
+    ]
 
 tasks:
   test_all:
