@@ -47,17 +47,18 @@ load(
 # while loop. No package comes close.
 _MAX_DIRECTORIES = 1000000
 
-def _list_files(ctx):
-    """Lists every file in the repository, by its path from the root.
+def _list_files(ctx, root = "."):
+    """Lists every file under `root`, by its path relative to `root`.
 
     Args:
       ctx: The repository context.
+      root: The directory to list, relative to the repository root.
 
     Returns:
       The sorted paths, separated by forward slashes on every platform.
     """
     files = []
-    pending = [(ctx.path("."), "")]
+    pending = [(ctx.path(root), "")]
 
     for _ in range(_MAX_DIRECTORIES):
         if not pending:
@@ -906,19 +907,53 @@ def _get_package_urls(ctx, sources, auth, package_id, package_version):
 
     return urls
 
+def fetch_package_into(ctx, id, version, urls, integrity, prefix):
+    """Downloads a .nupkg and extracts it under `prefix` in the repository.
+
+    Args:
+      ctx: The repository context. When it has a `netrc` attribute it is used
+        for authentication, otherwise the user's netrc.
+      id: The package id.
+      version: The normalized package version.
+      urls: The download URLs of the `.nupkg`, tried in order.
+      integrity: The expected sha512 as an SRI string, or "" to skip the check.
+      prefix: The directory to extract into, relative to the repository root,
+        with a trailing slash; "" for the root itself.
+
+    Returns:
+      A struct with `nupkg` (the name of the `.nupkg` inside `prefix`) and
+      `files` (every extracted path, relative to `prefix`, sorted).
+    """
+    netrc = read_netrc(ctx, ctx.attr.netrc) if getattr(ctx.attr, "netrc", None) else read_user_netrc(ctx)
+
+    # The nupkg name must be the lowercased id and version: the hub's
+    # nuget_package targets address it as `<library_name.lower()>.<version.lower()>.nupkg`
+    # (package.bzl), and the unpinned hub calls this with the lock file's
+    # original-casing id.
+    nupkg_name = "%s.%s.nupkg" % (id.lower(), version.lower())
+
+    ctx.download(urls, output = prefix + nupkg_name, integrity = integrity, auth = _auth(netrc, urls))
+    ctx.extract(archive = prefix + nupkg_name, output = prefix, type = "zip")
+
+    all_files = _list_files(ctx, prefix if prefix else ".")
+
+    return struct(nupkg = nupkg_name, files = all_files)
+
 def _nuget_archive_impl(ctx):
-    netrc = read_netrc(ctx, ctx.attr.netrc) if ctx.attr.netrc else read_user_netrc(ctx)
+    if ctx.attr.urls:
+        # The urls are recorded in the lock file; no feed index download is
+        # needed to derive them. `sources` still feeds auth resolution.
+        urls = ctx.attr.urls
+    else:
+        netrc = read_netrc(ctx, ctx.attr.netrc) if ctx.attr.netrc else read_user_netrc(ctx)
 
-    # A V3 feed's packages can be served from another host than its service
-    # index, so each is matched against the netrc on its own.
-    urls = _get_package_urls(ctx, ctx.attr.sources, _auth(netrc, ctx.attr.sources), ctx.attr.id, ctx.attr.version)
+        # A V3 feed's packages can be served from another host than its service
+        # index, so each is matched against the netrc on its own.
+        urls = _get_package_urls(ctx, ctx.attr.sources, _auth(netrc, ctx.attr.sources), ctx.attr.id, ctx.attr.version)
 
-    nupkg_name = "%s.%s.nupkg" % (ctx.attr.id, ctx.attr.version)
+    package = fetch_package_into(ctx, ctx.attr.id, ctx.attr.version, urls, ctx.attr.sha512, "")
 
-    ctx.download(urls, output = nupkg_name, integrity = ctx.attr.sha512, auth = _auth(netrc, urls))
-    ctx.extract(archive = nupkg_name, type = "zip")
-
-    _write_repository(ctx, ctx.attr.id, nupkg_name, _list_files(ctx))
+    _write_repository(ctx, ctx.attr.id, package.nupkg, package.files)
 
     # Without a checksum the package is whatever the feed serves today.
     return ctx.repo_metadata(reproducible = bool(ctx.attr.sha512))
@@ -953,6 +988,9 @@ NuGet V2 feed.""",
             doc = """The subresource integrity of the `.nupkg`, e.g. `sha512-<base64>`.
 
 Empty to download the package without verifying it.""",
+        ),
+        "urls": attr.string_list(
+            doc = "The download URLs of the .nupkg, e.g. recorded in a lock file. When set, no feed index is downloaded to derive URLs; `sources` then only feeds authentication.",
         ),
     },
 )
