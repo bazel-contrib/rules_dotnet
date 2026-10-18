@@ -239,6 +239,13 @@ filegroup(
     visibility = ["//visibility:public"],
 )
 
+# The SDK's own dotnet host, exported so repository rules (the nuget.resolve
+# tool build) can execute the SDK without going through a toolchain.
+exports_files(
+    ["{dotnet_binary}"],
+    visibility = ["//visibility:public"],
+)
+
 dotnet_toolchain(
     name = "dotnet_toolchain",
     runtime = ":runtime",
@@ -267,6 +274,7 @@ dotnet_toolchain(
 )
 """.format(
         os = PLATFORMS[attrs.platform].os,
+        dotnet_binary = "dotnet.exe" if PLATFORMS[attrs.platform].os == "windows" else "dotnet",
         sdk_version = attrs.dotnet_version,
         runtime_version = attrs.runtime_version,
         runtime_tfm = attrs.runtime_tfm,
