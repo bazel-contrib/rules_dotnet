@@ -33,6 +33,10 @@ matrix:
       "e2e/net11.0",
       "e2e/web_sdk",
       "e2e/gazelle_net10.0",
+      "e2e/nuget_resolve_basic",
+      "e2e/nuget_resolve_transitive",
+      "e2e/nuget_resolve_multi_framework",
+      "e2e/nuget_resolve_pinning",
     ]
 
 tasks:
