@@ -37,6 +37,7 @@ matrix:
       "e2e/nuget_resolve_transitive",
       "e2e/nuget_resolve_multi_framework",
       "e2e/nuget_resolve_pinning",
+      "e2e/gazelle_nullable_implicit_usings",
     ]
 
 tasks:
