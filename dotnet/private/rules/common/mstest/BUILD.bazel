@@ -1,5 +1,6 @@
 exports_files(
     [
+        "global_usings.cs",
         "shim.cs",
     ],
     visibility = ["//visibility:public"],
