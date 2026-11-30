@@ -7,12 +7,15 @@ This rule is a macro that has the same attributes as `csharp_test`
 load("//dotnet/private/rules/common:embed_sources.bzl", "embed_sources_or_flag")
 load("//dotnet/private/rules/csharp:test.bzl", "csharp_test")
 
-def csharp_mstest_test(**kwargs):
-    # TODO: This should be user configurable
+def csharp_mstest_test(
+        mstest_testframework = None,
+        mstest_testadapter = None,
+        microsoft_testing_platform = None,
+        **kwargs):
     deps = kwargs.pop("deps", []) + [
-        Label("@paket.rules_dotnet_nuget_packages//microsoft.testing.platform"),
-        Label("@paket.rules_dotnet_nuget_packages//mstest.testadapter"),
-        Label("@paket.rules_dotnet_nuget_packages//mstest.testframework"),
+        microsoft_testing_platform or Label("//dotnet/settings:microsoft_testing_platform"),
+        mstest_testadapter or Label("//dotnet/settings:mstest_testadapter"),
+        mstest_testframework or Label("//dotnet/settings:mstest_testframework"),
     ]
 
     srcs = kwargs.pop("srcs", []) + [
