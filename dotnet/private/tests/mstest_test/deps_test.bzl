@@ -17,21 +17,30 @@ def _mstest_deps_test_impl(ctx):
                 len(matches) > 0,
                 "expected compile input containing %r, got: %r" % (expected, input_paths),
             )
+        for unexpected in ctx.attr.unexpected_input_substrings:
+            matches = [p for p in input_paths if unexpected in p]
+            asserts.equals(
+                env,
+                0,
+                len(matches),
+                "unexpected compile input containing %r: %r" % (unexpected, matches),
+            )
 
     return analysistest.end(env)
 
+_COMMON_ATTRS = {
+    "expected_input_substrings": attr.string_list(default = []),
+    "unexpected_input_substrings": attr.string_list(default = []),
+}
+
 mstest_kwarg_override_test = analysistest.make(
     _mstest_deps_test_impl,
-    attrs = {
-        "expected_input_substrings": attr.string_list(default = []),
-    },
+    attrs = _COMMON_ATTRS,
 )
 
 mstest_flag_override_test = analysistest.make(
     _mstest_deps_test_impl,
-    attrs = {
-        "expected_input_substrings": attr.string_list(default = []),
-    },
+    attrs = _COMMON_ATTRS,
     config_settings = {
         str(Label("//dotnet/settings:mstest_testframework")): str(Label("//dotnet/private/tests/mstest_test:custom_mstest_framework")),
         str(Label("//dotnet/settings:mstest_testadapter")): str(Label("//dotnet/private/tests/mstest_test:custom_mstest_adapter")),
