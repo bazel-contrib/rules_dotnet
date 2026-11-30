@@ -323,3 +323,44 @@ func TestProjectSdkConfiguredAndInheritance(t *testing.T) {
 		t.Errorf("child ProjectSdk = %q, want web", child.ProjectSdk())
 	}
 }
+
+func TestInterceptorsNamespaces(t *testing.T) {
+	root := New("/repo")
+	if ns, ok := root.InterceptorsNamespaces(); ok || ns != nil {
+		t.Fatalf("unconfigured InterceptorsNamespaces() = (%v, %v), want (nil, false)", ns, ok)
+	}
+
+	root.SetInterceptorsNamespaces("B.Ns, A.Ns, B.Ns, ")
+	wantRoot := []string{"A.Ns", "B.Ns"}
+	got, ok := root.InterceptorsNamespaces()
+	if !ok || !reflect.DeepEqual(got, wantRoot) {
+		t.Fatalf("root InterceptorsNamespaces() = (%v, %v), want (%v, true)", got, ok, wantRoot)
+	}
+	// Mutating returned slice must not corrupt stored config.
+	got[0] = "Mutated"
+	if got2, _ := root.InterceptorsNamespaces(); !reflect.DeepEqual(got2, wantRoot) {
+		t.Errorf("root mutated via returned slice: %v", got2)
+	}
+
+	child := root.NewChild()
+	if got, ok := child.InterceptorsNamespaces(); !ok || !reflect.DeepEqual(got, wantRoot) {
+		t.Errorf("child inherited InterceptorsNamespaces() = (%v, %v), want (%v, true)", got, ok, wantRoot)
+	}
+
+	child.SetInterceptorsNamespaces("C.Ns")
+	if got, ok := child.InterceptorsNamespaces(); !ok || !reflect.DeepEqual(got, []string{"C.Ns"}) {
+		t.Errorf("child replaced InterceptorsNamespaces() = (%v, %v), want ([C.Ns], true)", got, ok)
+	}
+	if got, _ := root.InterceptorsNamespaces(); !reflect.DeepEqual(got, wantRoot) {
+		t.Errorf("root mutated after child replace: %v", got)
+	}
+
+	child2 := root.NewChild()
+	child2.SetInterceptorsNamespaces("")
+	if got, ok := child2.InterceptorsNamespaces(); !ok || len(got) != 0 {
+		t.Errorf("child2 cleared InterceptorsNamespaces() = (%v, %v), want (empty, true)", got, ok)
+	}
+	if got, _ := root.InterceptorsNamespaces(); !reflect.DeepEqual(got, wantRoot) {
+		t.Errorf("root mutated after child2 clear: %v", got)
+	}
+}

@@ -36,7 +36,8 @@ var frameworkOrder = []parser.Framework{
 }
 
 // setNullableAndImplicitUsingsAttrs writes only explicitly configured values
-// and returns exactly those attribute names for the existing-rule merge below.
+// (nullable, implicit_usings, interceptors_namespaces) and returns exactly
+// those attribute names for the existing-rule merge below.
 func setNullableAndImplicitUsingsAttrs(r *rule.Rule, cfg *dotnetconfig.Config) map[string]bool {
 	configured := map[string]bool{}
 	if value, isConfigured := cfg.Nullable(); isConfigured {
@@ -47,15 +48,21 @@ func setNullableAndImplicitUsingsAttrs(r *rule.Rule, cfg *dotnetconfig.Config) m
 		r.SetAttr("implicit_usings", value)
 		configured["implicit_usings"] = true
 	}
+	if value, isConfigured := cfg.InterceptorsNamespaces(); isConfigured {
+		if len(value) > 0 {
+			r.SetAttr("interceptors_namespaces", value)
+		}
+		configured["interceptors_namespaces"] = true
+	}
 	return configured
 }
 
 // mergeScalarAttrs applies explicit directives (nullable, implicit_usings,
-// project_sdk) and safe auto-detected project_sdk upgrades ("default" -> "web")
-// to the one existing rule matched by kind and name. Gazelle otherwise
-// preserves existing non-mergeable scalars. A stub containing only the
-// attributes to update keeps other attributes untouched and delegates # keep
-// handling to MergeRules.
+// interceptors_namespaces, project_sdk) and safe auto-detected project_sdk
+// upgrades ("default" -> "web") to the one existing rule matched by kind and
+// name. Gazelle otherwise preserves existing non-mergeable attributes. A stub
+// containing only the attributes to update keeps other attributes untouched
+// and delegates # keep handling to MergeRules.
 func mergeScalarAttrs(generated *rule.Rule, file *rule.File, cfg *dotnetconfig.Config, aliasedKinds map[string]string) {
 	if file == nil {
 		return

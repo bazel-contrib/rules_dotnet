@@ -1045,3 +1045,140 @@ func TestGeneratePartialTypePublicInOneFileIsNotInternal(t *testing.T) {
 		t.Errorf("internalTypes for public partial class = %v, want empty", got)
 	}
 }
+
+func TestGenerateInterceptorsNamespaces(t *testing.T) {
+	t.Run("fresh generation sets sorted interceptors_namespaces on library, test, and binary", func(t *testing.T) {
+		directives := net10Directive + "# gazelle:dotnet_interceptors_namespaces Ns.B, Ns.A\n"
+		l, c, dir := setupLang(t, directives, "src", "src/app")
+		pkgDir := filepath.Join(dir, "src", "app")
+		writeFile(t, pkgDir, "Calculator.cs", calculatorSrc)
+		writeFile(t, pkgDir, "CalculatorTests.cs", nunitTestSrc)
+		writeFile(t, pkgDir, "Program.cs", programSrc)
+
+		res := generate(t, l, c, dir, "src/app", "Calculator.cs", "CalculatorTests.cs", "Program.cs")
+		if len(res.Gen) != 3 {
+			t.Fatalf("Gen = %d rules, want 3", len(res.Gen))
+		}
+		want := []string{"Ns.A", "Ns.B"}
+		for _, r := range res.Gen {
+			if got := r.AttrStrings("interceptors_namespaces"); !reflect.DeepEqual(got, want) {
+				t.Errorf("%s(%s) interceptors_namespaces = %v, want %v", r.Kind(), r.Name(), got, want)
+			}
+		}
+	})
+
+	t.Run("explicit directive updates existing rule", func(t *testing.T) {
+		l, c, dir := setupLang(t, net10Directive, "src")
+		existing, err := rule.LoadData(filepath.Join(dir, "src/pkg/BUILD.bazel"), "src/pkg", []byte(`
+# gazelle:dotnet_interceptors_namespaces Microsoft.Extensions.Configuration.Binder.SourceGeneration
+csharp_library(
+    name = "pkg",
+    srcs = ["Code.cs"],
+    interceptors_namespaces = ["Old.Ns"],
+)
+`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		l.Configure(c, "src/pkg", existing)
+		writeFile(t, filepath.Join(dir, "src", "pkg"), "Code.cs", calculatorSrc)
+		res := l.GenerateRules(language.GenerateArgs{
+			Config:       c,
+			Dir:          filepath.Join(dir, "src", "pkg"),
+			Rel:          "src/pkg",
+			RegularFiles: []string{"Code.cs"},
+			File:         existing,
+		})
+		merger.MergeFile(existing, nil, res.Gen, merger.PreResolve, l.Kinds(), c.AliasMap)
+		want := []string{"Microsoft.Extensions.Configuration.Binder.SourceGeneration"}
+		if got := existing.Rules[0].AttrStrings("interceptors_namespaces"); !reflect.DeepEqual(got, want) {
+			t.Errorf("interceptors_namespaces = %v, want %v", got, want)
+		}
+	})
+
+	t.Run("empty child directive clears existing interceptors_namespaces", func(t *testing.T) {
+		directives := net10Directive + "# gazelle:dotnet_interceptors_namespaces Ns.Parent\n"
+		l, c, dir := setupLang(t, directives, "src")
+		existing, err := rule.LoadData(filepath.Join(dir, "src/pkg/BUILD.bazel"), "src/pkg", []byte(`
+# gazelle:dotnet_interceptors_namespaces
+csharp_library(
+    name = "pkg",
+    srcs = ["Code.cs"],
+    interceptors_namespaces = ["Ns.Parent"],
+)
+`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		l.Configure(c, "src/pkg", existing)
+		writeFile(t, filepath.Join(dir, "src", "pkg"), "Code.cs", calculatorSrc)
+		res := l.GenerateRules(language.GenerateArgs{
+			Config:       c,
+			Dir:          filepath.Join(dir, "src", "pkg"),
+			Rel:          "src/pkg",
+			RegularFiles: []string{"Code.cs"},
+			File:         existing,
+		})
+		merger.MergeFile(existing, nil, res.Gen, merger.PreResolve, l.Kinds(), c.AliasMap)
+		if existing.Rules[0].Attr("interceptors_namespaces") != nil {
+			t.Errorf("interceptors_namespaces = %v, want attribute deleted by empty child directive", existing.Rules[0].AttrStrings("interceptors_namespaces"))
+		}
+	})
+
+	t.Run("unconfigured directive preserves existing hand-written interceptors_namespaces", func(t *testing.T) {
+		l, c, dir := setupLang(t, net10Directive, "src")
+		existing, err := rule.LoadData(filepath.Join(dir, "src/pkg/BUILD.bazel"), "src/pkg", []byte(`
+csharp_library(
+    name = "pkg",
+    srcs = ["Code.cs"],
+    interceptors_namespaces = ["Manual.Ns"],
+)
+`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		l.Configure(c, "src/pkg", existing)
+		writeFile(t, filepath.Join(dir, "src", "pkg"), "Code.cs", calculatorSrc)
+		res := l.GenerateRules(language.GenerateArgs{
+			Config:       c,
+			Dir:          filepath.Join(dir, "src", "pkg"),
+			Rel:          "src/pkg",
+			RegularFiles: []string{"Code.cs"},
+			File:         existing,
+		})
+		merger.MergeFile(existing, nil, res.Gen, merger.PreResolve, l.Kinds(), c.AliasMap)
+		want := []string{"Manual.Ns"}
+		if got := existing.Rules[0].AttrStrings("interceptors_namespaces"); !reflect.DeepEqual(got, want) {
+			t.Errorf("interceptors_namespaces = %v, want %v preserved", got, want)
+		}
+	})
+
+	t.Run("keep comment prevents directive from overwriting existing interceptors_namespaces", func(t *testing.T) {
+		directives := net10Directive + "# gazelle:dotnet_interceptors_namespaces Ns.Global\n"
+		l, c, dir := setupLang(t, directives, "src")
+		existing, err := rule.LoadData(filepath.Join(dir, "src/pkg/BUILD.bazel"), "src/pkg", []byte(`
+csharp_library(
+    name = "pkg",
+    srcs = ["Code.cs"],
+    interceptors_namespaces = ["Manual.Keep"], # keep
+)
+`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		l.Configure(c, "src/pkg", existing)
+		writeFile(t, filepath.Join(dir, "src", "pkg"), "Code.cs", calculatorSrc)
+		res := l.GenerateRules(language.GenerateArgs{
+			Config:       c,
+			Dir:          filepath.Join(dir, "src", "pkg"),
+			Rel:          "src/pkg",
+			RegularFiles: []string{"Code.cs"},
+			File:         existing,
+		})
+		merger.MergeFile(existing, nil, res.Gen, merger.PreResolve, l.Kinds(), c.AliasMap)
+		want := []string{"Manual.Keep"}
+		if got := existing.Rules[0].AttrStrings("interceptors_namespaces"); !reflect.DeepEqual(got, want) {
+			t.Errorf("interceptors_namespaces = %v, want %v preserved by # keep", got, want)
+		}
+	})
+}

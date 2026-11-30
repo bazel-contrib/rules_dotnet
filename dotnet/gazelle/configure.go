@@ -51,6 +51,7 @@ func (cr *Configurer) KnownDirectives() []string {
 		dotnetconfig.DotnetImplicitUsings,
 		dotnetconfig.DotnetVisibility,
 		dotnetconfig.DotnetUnresolvedImports,
+		dotnetconfig.DotnetInterceptorsNamespaces,
 	}
 }
 
@@ -116,6 +117,8 @@ func (cr *Configurer) Configure(c *config.Config, rel string, f *rule.File) {
 				if err := cfg.SetUnresolvedImports(d.Value); err != nil {
 					log.Fatalf("invalid value for directive %q: %v", dotnetconfig.DotnetUnresolvedImports, err)
 				}
+			case dotnetconfig.DotnetInterceptorsNamespaces:
+				cfg.SetInterceptorsNamespaces(d.Value)
 			}
 		}
 	}

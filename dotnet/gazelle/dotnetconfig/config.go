@@ -5,6 +5,7 @@ package dotnetconfig
 import (
 	"fmt"
 	"path"
+	"sort"
 	"strings"
 )
 
@@ -41,6 +42,10 @@ const (
 	// DotnetUnresolvedImports controls unresolved imports: "warn" or "error".
 	// Defaults to "warn".
 	DotnetUnresolvedImports = "dotnet_unresolved_imports"
+	// DotnetInterceptorsNamespaces sets the interceptors_namespaces attr of
+	// generated C# targets. Comma-separated; replaces parent value (empty
+	// clears).
+	DotnetInterceptorsNamespaces = "dotnet_interceptors_namespaces"
 )
 
 // Configs maps Bazel package paths to their Config.
@@ -57,21 +62,23 @@ func (c *Configs) ParentForPackage(pkg string) *Config {
 
 // Config is the extension configuration for one Bazel package.
 type Config struct {
-	repoRoot                 string
-	targetFrameworks         []string
-	nugetRepoPrefix          string
-	resolves                 map[string][]string
-	testFramework            string
-	generateBinary           bool
-	projectSdk               string
-	projectSdkConfigured     bool
-	nullable                 string
-	nullableConfigured       bool
-	implicitUsings           bool
-	implicitUsingsConfigured bool
-	visibility               []string
-	unresolvedImports        string
-	nugetLockFile            string
+	repoRoot                         string
+	targetFrameworks                 []string
+	nugetRepoPrefix                  string
+	resolves                         map[string][]string
+	testFramework                    string
+	generateBinary                   bool
+	projectSdk                       string
+	projectSdkConfigured             bool
+	nullable                         string
+	nullableConfigured               bool
+	implicitUsings                   bool
+	implicitUsingsConfigured         bool
+	visibility                       []string
+	interceptorsNamespaces           []string
+	interceptorsNamespacesConfigured bool
+	unresolvedImports                string
+	nugetLockFile                    string
 }
 
 // New returns the root Config with default values.
@@ -101,6 +108,7 @@ func (c *Config) NewChild() *Config {
 		child.resolves[ns] = append([]string(nil), labels...)
 	}
 	child.visibility = append([]string(nil), c.visibility...)
+	child.interceptorsNamespaces = append([]string(nil), c.interceptorsNamespaces...)
 	return &child
 }
 
@@ -219,6 +227,35 @@ func (c *Config) Visibility() []string {
 		return []string{"//visibility:public"}
 	}
 	return c.visibility
+}
+
+// InterceptorsNamespaces returns a copy of the configured interceptor
+// namespaces and whether a directive configured them.
+func (c *Config) InterceptorsNamespaces() ([]string, bool) {
+	if !c.interceptorsNamespacesConfigured {
+		return nil, false
+	}
+	if len(c.interceptorsNamespaces) == 0 {
+		return nil, true
+	}
+	return append([]string(nil), c.interceptorsNamespaces...), true
+}
+
+// SetInterceptorsNamespaces parses a comma-separated list of namespaces,
+// replacing any previously set list. An empty value clears the list while
+// keeping the directive marked as configured.
+func (c *Config) SetInterceptorsNamespaces(value string) {
+	seen := map[string]bool{}
+	var out []string
+	for _, ns := range strings.Split(value, ",") {
+		if ns = strings.TrimSpace(ns); ns != "" && !seen[ns] {
+			seen[ns] = true
+			out = append(out, ns)
+		}
+	}
+	sort.Strings(out)
+	c.interceptorsNamespaces = out
+	c.interceptorsNamespacesConfigured = true
 }
 
 // UnresolvedImports returns "warn" or "error".
