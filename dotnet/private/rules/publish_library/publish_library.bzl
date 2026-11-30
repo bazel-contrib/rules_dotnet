@@ -120,19 +120,34 @@ def _dependency_layers(transitive_runtime_deps, portable = False):
 def _dedupe_files(files):
     return {file.path: file for file in files}.values()
 
-def _netfx_assembly_files(label, assembly_info, transitive_runtime_deps):
+def _netfx_assembly_files(label, assembly_info, transitive_runtime_deps, portable):
     """The files a .NET Framework library publish copies.
 
-    .NET Framework has no deps.json and does not probe `runtimes/<rid>/`:
-    managed and native dependencies resolved for the Windows runtime
-    identifier go beside the library, as `netfx.bzl` stages them.
+    .NET Framework has no deps.json: managed assemblies go beside the library.
+    When `runtime_identifier` is set, native dependencies for that runtime also
+    go beside the library; when omitted (`AnyCPU`), NuGet Windows native assets
+    keep their `runtimes/win-*/native/` layout, matching MSBuild.
     """
     parts = [assembly_info] + transitive_runtime_deps
+    native = list(assembly_info.native)
+    runtime_targets = []
+    seen_runtime_targets = {}
+
+    for dep in transitive_runtime_deps:
+        portable_assets = get_portable_assets(dep, portable)
+        if portable_assets:
+            for asset in portable_assets.runtime_targets:
+                if asset.asset_type == "native" and asset.rid.startswith("win") and asset.path not in seen_runtime_targets:
+                    seen_runtime_targets[asset.path] = True
+                    runtime_targets.append((asset.path, asset.file))
+        else:
+            native.extend(dep.native)
+
     return struct(
         libs = _dedupe_files([file for part in parts for file in part.libs]),
         resource_assemblies = _dedupe_files([file for part in parts for file in part.resource_assemblies]),
-        native = _dedupe_files([file for part in parts for file in part.native]),
-        runtime_targets = [],
+        native = _dedupe_files(native),
+        runtime_targets = runtime_targets,
         data = _dedupe_files([file for part in parts for file in part.data]),
         appsetting_files = assembly_info.appsetting_files.to_list(),
         content_files = publish_content_files(label, assembly_info, transitive_runtime_deps),
@@ -181,7 +196,7 @@ def _publish_library_impl(ctx):
     target_framework = ctx.attr.target_framework
     is_netfx = is_netframework(target_framework)
     runtime_identifier = ctx.attr.runtime_identifier or None
-    portable = runtime_identifier == None and not is_netfx
+    portable = runtime_identifier == None
 
     if compile_info.target_framework == None:
         fail("{}: {} is an imported assembly. `publish_library` publishes a csharp_library or fsharp_library.".format(
@@ -229,7 +244,7 @@ def _publish_library_impl(ctx):
 
     depsjson_struct = None
     if is_netfx:
-        assembly_files = _netfx_assembly_files(ctx.label, runtime_info, transitive_runtime_deps)
+        assembly_files = _netfx_assembly_files(ctx.label, runtime_info, transitive_runtime_deps, portable = portable)
     else:
         depsjson_struct = generate_depsjson(
             ctx,
@@ -307,19 +322,20 @@ Produces the flat publish layout of `dotnet publish` on a class library (and
 `<EnableDynamicLoading>true</EnableDynamicLoading>` on .NET Core / .NET 5+):
 the library's assembly and its transitive runtime dependencies at the root,
 satellite resource assemblies under `<locale>/`, and NuGet native libraries under
-`runtimes/<rid>/native/` on .NET (plus `runtimes/<rid>/lib/<tfm>/` when portable),
-or flat at the root on .NET Framework.
+`runtimes/<rid>/native/` when portable (plus `runtimes/<rid>/lib/<tfm>/` on .NET),
+or flat at the root on .NET Framework when `runtime_identifier` is set.
 Unlike `publish_binary`, `publish_library` is not executable and emits no
 apphost shim or `runtimeconfig.json`, as a library runs inside an existing host
 process.
 
 When `runtime_identifier` is omitted on .NET / .NET Standard, the publish is
 portable and carries every runtime identifier's assets from NuGet packages under
-`runtimes/<rid>/`. On .NET Framework, omitting `runtime_identifier` resolves a
-Windows runtime identifier matching the target platform architecture and stages
-managed and native dependencies flat at the publish root. When `runtime_identifier`
-is set, only that runtime's assets (including workspace-built native libraries)
-are included.
+`runtimes/<rid>/`. On .NET Framework, omitting `runtime_identifier` stages
+managed dependencies flat at the publish root and keeps NuGet Windows native
+assets under `runtimes/win-*/native/` for `AnyCPU` P/Invoke probing; setting
+`runtime_identifier` stages both managed and native dependencies flat at the
+publish root. When `runtime_identifier` is set, only that runtime's assets
+(including workspace-built native libraries) are included.
 
 For plugins and add-ins that load into a host application (`AssemblyLoadContext`
 on .NET Core, `AppDomain` on .NET Framework, VSIX extensions, MSBuild tasks),

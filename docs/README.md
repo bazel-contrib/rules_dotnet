@@ -503,11 +503,13 @@ publish_library(
 
 - When `runtime_identifier` is omitted on .NET / .NET Standard, the publish is
   portable and carries every runtime identifier's assets from NuGet packages
-  under `runtimes/<rid>/`. On .NET Framework (which has no `deps.json` and does
-  not probe `runtimes/<rid>/`), managed and native dependencies for the Windows
-  runtime identifier are staged flat at the publish root. When
-  `runtime_identifier` is set, only that runtime's assets (including
-  workspace-built native libraries) are included.
+  under `runtimes/<rid>/`. On .NET Framework, omitting `runtime_identifier`
+  stages managed dependencies flat at the publish root and keeps NuGet Windows
+  native assets under `runtimes/win-*/native/` for `AnyCPU` P/Invoke probing,
+  whereas setting `runtime_identifier` stages both managed and native
+  dependencies flat at the publish root. When `runtime_identifier` is set, only
+  that runtime's assets (including workspace-built native libraries) are
+  included.
 - `exclude_deps` excludes the runtime closures of dependencies that the host
   process already provides (mirroring `<ProjectReference Private="false"
   ExcludeAssets="runtime" />`), so dynamically loaded plugins share contract

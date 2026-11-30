@@ -228,20 +228,24 @@ def _netframework_no_deps_json_test(name):
 def _netframework_no_deps_json_test_impl(env, target):
     paths = _publish_relative_paths(target, "net48")
 
-    # .NET Framework resolves a Windows RID even when `runtime_identifier` is
-    # omitted, staging RID-specific managed libraries flat at the root without
-    # emitting `runtimes/<rid>/` directories or a `.deps.json` file.
+    # .NET Framework resolves a Windows RID for managed assemblies even when
+    # `runtime_identifier` is omitted, staging managed libraries flat at the
+    # root while keeping NuGet Windows native assets under `runtimes/win-*/native/`
+    # for `AnyCPU` P/Invoke probing without emitting non-Windows runtimes or a
+    # `.deps.json` file.
     env.expect.that_collection(paths).contains_at_least([
         "netfx_lib.dll",
         "WinHelper.dll",
         "RocksDbSharp.dll",
+        "runtimes/win-x64/native/rocksdb.dll",
     ])
     env.expect.that_collection(paths).contains_none_of([
         "netfx_lib.deps.json",
+        "rocksdb.dll",
     ])
     for path in paths:
-        if path.startswith("runtimes/"):
-            env.fail(".NET Framework publish placed {} under runtimes/, which AppDomain will not probe".format(path))
+        if path.startswith("runtimes/") and not path.startswith("runtimes/win"):
+            env.fail(".NET Framework publish included non-Windows runtime asset {}".format(path))
 
 def _netframework_rid_flattens_natives_test(name):
     publish_library(
