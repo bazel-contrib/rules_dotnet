@@ -1,3 +1,4 @@
+load("@bazel_skylib//:bzl_library.bzl", "bzl_library")
 load("@rules_img//img:image.bzl", "image_manifest")
 load("@rules_img//img:layer.bzl", "image_layer", "layer_from_binary")
 load("@rules_shell//shell:sh_test.bzl", "sh_test")
@@ -120,3 +121,14 @@ image_manifest(
     )
     for publish in PUBLISHES
 ]
+
+bzl_library(
+    name = "tests",
+    srcs = ["tests.bzl"],
+    visibility = ["//dotnet:__subpackages__"],
+    deps = [
+        "//dotnet:defs",
+        "@rules_testing//lib:analysis_test",
+        "@rules_testing//lib:util",
+    ],
+)

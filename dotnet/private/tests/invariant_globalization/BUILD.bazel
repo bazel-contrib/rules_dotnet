@@ -1,3 +1,5 @@
+load("@bazel_skylib//:bzl_library.bzl", "bzl_library")
+
 "Tests for `//dotnet/settings:invariant_globalization`."
 
 load("//dotnet:defs.bzl", "csharp_binary", "fsharp_library")
@@ -63,4 +65,15 @@ launcher_without_flag_test(
 runs_with_flag_test(
     name = "runs_with_flag_test",
     binary = ":reports_globalization_mode",
+)
+
+bzl_library(
+    name = "tests",
+    srcs = ["tests.bzl"],
+    visibility = ["//dotnet:__subpackages__"],
+    deps = [
+        "//dotnet/private/icu:settings",
+        "//dotnet/private/tests:utils",
+        "@bazel_skylib//lib:unittest",
+    ],
 )

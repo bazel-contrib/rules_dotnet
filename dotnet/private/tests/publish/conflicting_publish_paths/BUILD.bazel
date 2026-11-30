@@ -1,3 +1,4 @@
+load("@bazel_skylib//:bzl_library.bzl", "bzl_library")
 load("//dotnet:defs.bzl", "csharp_binary", "csharp_library", "dotnet_content_files", "import_library", "nuget_pack", "publish_binary")
 load("//dotnet/private/tests/nuget_pack:nuget_pack_test.bzl", "fails_with_test")
 load(":tests.bzl", "one_file_per_path_test", "publish_conflict_test", "publish_succeeds_test")
@@ -219,6 +220,7 @@ publish_succeeds_test(
     target_under_test = ":duplicate_packaged_assemblies",
 )
 
+<<<<<<< HEAD
 # A composite image compiles the assembly that is published, not both.
 publish_binary(
     name = "duplicate_packaged_assemblies_composite",
@@ -321,4 +323,11 @@ fails_with_test(
         "pkg_one/lib/net10.0/Shared.dll.",
     ],
     target_under_test = ":content_over_package_assembly_tool",
+)
+
+bzl_library(
+    name = "tests",
+    srcs = ["tests.bzl"],
+    visibility = ["//dotnet:__subpackages__"],
+    deps = ["@bazel_skylib//lib:unittest"],
 )
