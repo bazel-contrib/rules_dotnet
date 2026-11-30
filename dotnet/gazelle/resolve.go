@@ -29,6 +29,10 @@ type resolveInput struct {
 	// internalTypes are the fully-qualified top-level internal type names
 	// declared by the rule's sources (e.g. "Foo.Bar.Helper"), sorted.
 	internalTypes []string
+	// siblingTests are the target names of sibling test rules in the same
+	// package that should receive internals_visible_to (resolved to their
+	// effective assembly names during Resolve).
+	siblingTests []string
 }
 
 // consumerInfo holds the metadata a C# target needs to be checked as a
@@ -41,17 +45,27 @@ type consumerInfo struct {
 	refs         []string
 }
 
-// consumerKey identifies a workspace rule in Resolver.consumers independently
+// consumerKey identifies a workspace rule in Resolver maps independently
 // of c.RepoName stamping.
 type consumerKey struct {
 	pkg  string
 	name string
 }
 
+// targetAsmInfo holds the metadata needed to compute a C# target's effective
+// assembly name (and whether it needs an explicit `out` attribute).
+type targetAsmInfo struct {
+	own         []string
+	explicitOut string
+	keepOut     bool
+	handWritten bool
+}
+
 // Resolver satisfies resolve.Resolver for C#.
 type Resolver struct {
 	lang      *csharpLang
 	consumers map[consumerKey]consumerInfo
+	targets   map[consumerKey]targetAsmInfo
 }
 
 // NewResolver creates the Resolver for l.
@@ -59,6 +73,7 @@ func NewResolver(lang *csharpLang) *Resolver {
 	return &Resolver{
 		lang:      lang,
 		consumers: map[consumerKey]consumerInfo{},
+		targets:   map[consumerKey]targetAsmInfo{},
 	}
 }
 
@@ -95,6 +110,7 @@ func (r *Resolver) Imports(c *config.Config, ru *rule.Rule, f *rule.File) []reso
 		ci = attr
 		hasConsumer = true
 	}
+	isGenerated := hasConsumer || ru.PrivateAttr(namespacesKey) != nil
 
 	if !hasConsumer && f != nil {
 		dir := filepath.Dir(f.Path)
@@ -126,23 +142,77 @@ func (r *Resolver) Imports(c *config.Config, ru *rule.Rule, f *rule.File) []reso
 	}
 
 	var consumerNamespaces []string
-	if hasConsumer && f != nil {
-		asmName := ru.AttrString("out")
-		if asmName == "" {
-			asmName = ru.Name()
+	var asmSpecs []resolve.ImportSpec
+	if f != nil && (hasConsumer || len(namespaces) > 0) {
+		key := consumerKey{pkg: f.Pkg, name: ru.Name()}
+		outVal := ru.AttrString("out")
+		keepOut := ru.ShouldKeep()
+		if !keepOut {
+			if c := ru.AttrComments("out"); c != nil {
+				for _, cm := range c.Before {
+					if isKeepComment(cm.Token) {
+						keepOut = true
+						break
+					}
+				}
+				for _, cm := range c.Suffix {
+					if isKeepComment(cm.Token) {
+						keepOut = true
+						break
+					}
+				}
+			}
 		}
-		ci.assemblyName = asmName
-		if r.consumers == nil {
-			r.consumers = map[consumerKey]consumerInfo{}
+		if !keepOut {
+			if outExpr := ru.Attr("out"); outExpr != nil {
+				keepOut = rule.ShouldKeep(outExpr)
+			}
 		}
-		r.consumers[consumerKey{pkg: f.Pkg, name: ru.Name()}] = ci
-		consumerNamespaces = consumerLookupNamespaces(ci)
+		targetOwn := namespaces
+		if hasConsumer && len(ci.own) > 0 {
+			targetOwn = ci.own
+		}
+		if r.targets == nil {
+			r.targets = map[consumerKey]targetAsmInfo{}
+		}
+		handWritten := !isGenerated
+		r.targets[key] = targetAsmInfo{
+			own:         targetOwn,
+			explicitOut: outVal,
+			keepOut:     keepOut,
+			handWritten: handWritten,
+		}
+		if (keepOut || handWritten) && outVal != "" {
+			asmSpecs = append(asmSpecs, resolve.ImportSpec{
+				Lang: asmNameLanguageName,
+				Imp:  strings.ToLower(outVal),
+			})
+		} else {
+			asmSpecs = append(asmSpecs, resolve.ImportSpec{
+				Lang: asmNameLanguageName,
+				Imp:  strings.ToLower(ru.Name()),
+			})
+			if len(targetOwn) == 1 {
+				asmSpecs = append(asmSpecs, resolve.ImportSpec{
+					Lang: nsCandidateLanguageName,
+					Imp:  strings.ToLower(targetOwn[0]),
+				})
+			}
+		}
+
+		if hasConsumer {
+			if r.consumers == nil {
+				r.consumers = map[consumerKey]consumerInfo{}
+			}
+			r.consumers[key] = ci
+			consumerNamespaces = consumerLookupNamespaces(ci)
+		}
 	}
 
-	if len(namespaces) == 0 && len(types) == 0 && len(consumerNamespaces) == 0 {
+	if len(namespaces) == 0 && len(types) == 0 && len(consumerNamespaces) == 0 && len(asmSpecs) == 0 {
 		return nil
 	}
-	specs := make([]resolve.ImportSpec, 0, len(namespaces)+len(types)+len(consumerNamespaces))
+	specs := make([]resolve.ImportSpec, 0, len(namespaces)+len(types)+len(consumerNamespaces)+len(asmSpecs))
 	for _, ns := range namespaces {
 		specs = append(specs, resolve.ImportSpec{Lang: languageName, Imp: ns})
 	}
@@ -152,6 +222,7 @@ func (r *Resolver) Imports(c *config.Config, ru *rule.Rule, f *rule.File) []reso
 	for _, ns := range consumerNamespaces {
 		specs = append(specs, resolve.ImportSpec{Lang: nsConsumerLanguageName, Imp: ns})
 	}
+	specs = append(specs, asmSpecs...)
 	return specs
 }
 
@@ -265,10 +336,32 @@ func (r *Resolver) Resolve(c *config.Config, ix *resolve.RuleIndex, rc *repo.Rem
 		ru.SetAttr("deps", sorted)
 	}
 
-	if len(input.internalTypes) > 0 {
+	fromKey := consumerKey{pkg: from.Pkg, name: from.Name}
+	if !r.targets[fromKey].keepOut {
+		if asmName, needsOut := r.effectiveAssemblyName(c, ix, fromKey, input.own); needsOut {
+			ru.SetAttr("out", asmName)
+		} else {
+			ru.DelAttr("out")
+		}
+	}
+
+	if len(input.internalTypes) > 0 || len(input.siblingTests) > 0 {
+		siblingSet := map[string]bool{}
+		for _, st := range input.siblingTests {
+			siblingSet[st] = true
+		}
 		ivt := map[string]bool{}
 		for _, existing := range ru.AttrStrings("internals_visible_to") {
+			if siblingSet[existing] {
+				// Re-resolve sibling test assembly names below so disambiguated
+				// `out` values replace bare target names.
+				continue
+			}
 			ivt[existing] = true
+		}
+		for _, st := range input.siblingTests {
+			asmName, _ := r.effectiveAssemblyName(c, ix, consumerKey{pkg: from.Pkg, name: st}, nil)
+			ivt[asmName] = true
 		}
 		for _, fqType := range input.internalTypes {
 			dot := strings.LastIndex(fqType, ".")
@@ -283,12 +376,16 @@ func (r *Resolver) Resolve(c *config.Config, ix *resolve.RuleIndex, rc *repo.Rem
 					if m.IsSelfImport(from) {
 						continue
 					}
-					ci, ok := r.consumers[consumerKey{pkg: m.Label.Pkg, name: m.Label.Name}]
-					if !ok || ci.assemblyName == "" {
+					cKey := consumerKey{pkg: m.Label.Pkg, name: m.Label.Name}
+					ci, ok := r.consumers[cKey]
+					if !ok {
 						continue
 					}
 					if consumerReferencesInternalType(ci, ns, typeName) {
-						ivt[ci.assemblyName] = true
+						asmName, _ := r.effectiveAssemblyName(c, ix, cKey, ci.own)
+						if asmName != "" {
+							ivt[asmName] = true
+						}
 					}
 				}
 			}
@@ -477,6 +574,94 @@ func consumerReferencesInternalType(ci consumerInfo, ns, typeName string) bool {
 		}
 	}
 	return false
+}
+
+// effectiveAssemblyName computes the assembly name for key and whether an
+// explicit `out` attribute is required. When no other target shares
+// strings.ToLower(key.name), it returns (key.name, false) — or preserves a
+// manually pinned `out` if present. On collision, it prefers key's single
+// declared C# namespace when unique across the workspace, falling back to
+// packagePathAssemblyName(key.pkg, key.name).
+func (r *Resolver) effectiveAssemblyName(c *config.Config, ix *resolve.RuleIndex, key consumerKey, fallbackOwn []string) (string, bool) {
+	ti, hasTarget := r.targets[key]
+	if hasTarget && (ti.keepOut || ti.handWritten) {
+		if ti.explicitOut != "" {
+			return ti.explicitOut, true
+		}
+		return key.name, false
+	}
+
+	nameMatches := ix.FindRulesByImportWithConfig(c, resolve.ImportSpec{
+		Lang: asmNameLanguageName,
+		Imp:  strings.ToLower(key.name),
+	}, languageName)
+	if len(nameMatches) <= 1 {
+		return key.name, false
+	}
+
+	own := fallbackOwn
+	if hasTarget && len(ti.own) > 0 {
+		own = ti.own
+	}
+	if len(own) == 1 {
+		nsLower := strings.ToLower(own[0])
+		nsMatches := ix.FindRulesByImportWithConfig(c, resolve.ImportSpec{
+			Lang: nsCandidateLanguageName,
+			Imp:  nsLower,
+		}, languageName)
+		otherAsmMatches := ix.FindRulesByImportWithConfig(c, resolve.ImportSpec{
+			Lang: asmNameLanguageName,
+			Imp:  nsLower,
+		}, languageName)
+		otherAsmConflict := false
+		for _, m := range otherAsmMatches {
+			if m.Label.Pkg != key.pkg || m.Label.Name != key.name {
+				otherAsmConflict = true
+				break
+			}
+		}
+		if len(nsMatches) <= 1 && !otherAsmConflict {
+			return own[0], true
+		}
+	}
+
+	candidate := packagePathAssemblyName(key.pkg, key.name)
+	candLower := strings.ToLower(candidate)
+	if key.pkg != "" && !strings.HasSuffix(candLower, "."+strings.ToLower(key.name)) {
+		// If the elided package-path name conflicts with another target's
+		// indexed name or namespace, append the target name to disambiguate.
+		asmHits := ix.FindRulesByImportWithConfig(c, resolve.ImportSpec{Lang: asmNameLanguageName, Imp: candLower}, languageName)
+		nsHits := ix.FindRulesByImportWithConfig(c, resolve.ImportSpec{Lang: nsCandidateLanguageName, Imp: candLower}, languageName)
+		if len(asmHits) > 0 || len(nsHits) > 0 {
+			candidate = candidate + "." + key.name
+		}
+	}
+	return candidate, true
+}
+
+// packagePathAssemblyName builds a unique dot-separated assembly name from a
+// Bazel package path and target name (omitting a redundant trailing segment
+// when the package basename already matches name case-insensitively).
+func packagePathAssemblyName(pkg, name string) string {
+	if pkg == "" {
+		return "root." + name
+	}
+	dotted := strings.ReplaceAll(pkg, "/", ".")
+	last := pkg
+	if i := strings.LastIndex(pkg, "/"); i >= 0 {
+		last = pkg[i+1:]
+	}
+	if strings.EqualFold(last, name) {
+		return dotted
+	}
+	return dotted + "." + name
+}
+
+// isKeepComment reports whether a comment token is an exact `# keep`
+// directive (matching Gazelle's rule.ShouldKeep semantics).
+func isKeepComment(token string) bool {
+	trimmed := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(token), "#"))
+	return trimmed == "keep" || strings.HasPrefix(trimmed, "keep ") || strings.HasPrefix(trimmed, "keep:")
 }
 
 // hasNamespacePrefix reports whether ns equals base or is a dot-delimited

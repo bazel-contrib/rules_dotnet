@@ -57,12 +57,19 @@ func TestImportsIndexesLibraryNamespaces(t *testing.T) {
 	lib := rule.NewRule("csharp_library", "calculator")
 	lib.SetPrivateAttr(namespacesKey, []string{"Calculator", "Calculator.Util"})
 	specs := res.Imports(config.New(), lib, f)
-	if len(specs) != 2 {
-		t.Fatalf("Imports() = %v, want 2 specs", specs)
+	wantSpecs := []struct {
+		lang, imp string
+	}{
+		{"csharp", "Calculator"},
+		{"csharp", "Calculator.Util"},
+		{asmNameLanguageName, "calculator"},
 	}
-	for i, want := range []string{"Calculator", "Calculator.Util"} {
-		if specs[i].Lang != "csharp" || specs[i].Imp != want {
-			t.Errorf("specs[%d] = %+v, want {Lang: csharp, Imp: %s}", i, specs[i], want)
+	if len(specs) != len(wantSpecs) {
+		t.Fatalf("Imports() = %v, want %d specs", specs, len(wantSpecs))
+	}
+	for i, want := range wantSpecs {
+		if specs[i].Lang != want.lang || specs[i].Imp != want.imp {
+			t.Errorf("specs[%d] = %+v, want {Lang: %s, Imp: %s}", i, specs[i], want.lang, want.imp)
 		}
 	}
 

@@ -200,14 +200,14 @@ func (l *csharpLang) GenerateRules(args language.GenerateArgs) language.Generate
 		lib.SetAttr("project_sdk", l.projectSdkFor(cfg, prodFiles))
 		lib.SetAttr("visibility", cfg.Visibility())
 		setNullableAndImplicitUsingsAttrs(lib, cfg)
+		var siblingTests []string
 		if len(testTargetNames) > 0 {
-			var ivt []string
 			for _, fw := range frameworkOrder {
 				if name, ok := testTargetNames[fw]; ok {
-					ivt = append(ivt, name)
+					siblingTests = append(siblingTests, name)
 				}
 			}
-			lib.SetAttr("internals_visible_to", ivt)
+			lib.SetAttr("internals_visible_to", siblingTests)
 		}
 		libUsings := usingNamespaces(prodFiles)
 		libOwn := namespacesOf(prodFiles)
@@ -226,6 +226,7 @@ func (l *csharpLang) GenerateRules(args language.GenerateArgs) language.Generate
 			own:           libOwn,
 			refs:          libRefs,
 			internalTypes: internalTypesOf(prodFiles),
+			siblingTests:  siblingTests,
 		})
 	}
 

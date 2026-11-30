@@ -329,8 +329,13 @@ func TestImportsIndexesBinaryNamespaces(t *testing.T) {
 	bin := rule.NewRule("csharp_binary", "program")
 	bin.SetPrivateAttr(namespacesKey, []string{"App"})
 	specs := res.Imports(config.New(), bin, f)
-	if len(specs) != 1 || specs[0].Lang != "csharp" || specs[0].Imp != "App" {
-		t.Errorf("Imports(csharp_binary) = %v, want [{csharp App}]", specs)
+	wantBin := []resolve.ImportSpec{
+		{Lang: "csharp", Imp: "App"},
+		{Lang: asmNameLanguageName, Imp: "program"},
+		{Lang: nsCandidateLanguageName, Imp: "app"},
+	}
+	if !reflect.DeepEqual(specs, wantBin) {
+		t.Errorf("Imports(csharp_binary) = %v, want %v", specs, wantBin)
 	}
 
 	// A binary without the private attr (e.g. hand-written) is not indexed.
@@ -803,6 +808,8 @@ func TestImportsIndexesHandWrittenLibraryFromDisk(t *testing.T) {
 		{Lang: nsConsumerLanguageName, Imp: "Agrifirm"},
 		{Lang: nsConsumerLanguageName, Imp: "Agrifirm.Common"},
 		{Lang: nsConsumerLanguageName, Imp: "Agrifirm.Common.Tenant"},
+		{Lang: asmNameLanguageName, Imp: "tenant_enum"},
+		{Lang: nsCandidateLanguageName, Imp: "agrifirm.common.tenant"},
 	}
 	if !reflect.DeepEqual(specs, want) {
 		t.Errorf("Imports() = %v, want %v", specs, want)
@@ -924,6 +931,8 @@ func TestImportsRespectsAliasMap(t *testing.T) {
 		{Lang: nsConsumerLanguageName, Imp: "Agrifirm"},
 		{Lang: nsConsumerLanguageName, Imp: "Agrifirm.Common"},
 		{Lang: nsConsumerLanguageName, Imp: "Agrifirm.Common.Tenant"},
+		{Lang: asmNameLanguageName, Imp: "tenant_enum"},
+		{Lang: nsCandidateLanguageName, Imp: "agrifirm.common.tenant"},
 	}
 	if !reflect.DeepEqual(specs, want) {
 		t.Errorf("Imports() = %v, want %v", specs, want)
@@ -1001,14 +1010,26 @@ func TestResolveInternalsVisibleToSeparateTestTarget(t *testing.T) {
 }
 
 func TestResolveInternalsVisibleToUsesCustomOutAssemblyName(t *testing.T) {
-	l, c, _ := setupLang(t, net10Directive, "common", "common/Util", "common/Consumer")
-
-	ix := resolve.NewRuleIndex(func(r *rule.Rule, pkgRel string) resolve.Resolver { return l.Resolver })
-	indexConsumer(t, l, c, ix, "csharp_library", "common/Consumer", "consumer_target", "Custom.Consumer", consumerInfo{
+	l, c, dir := setupLang(t, net10Directive, "common", "common/Util", "common/Consumer")
+	consumerFile, err := rule.LoadData(filepath.Join(dir, "common/Consumer/BUILD.bazel"), "common/Consumer", []byte(`
+csharp_library(
+    name = "consumer_target",
+    srcs = ["Consumer.cs"],
+    out = "Custom.Consumer", # keep
+)
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	consumerRule := consumerFile.Rules[0]
+	consumerRule.SetPrivateAttr(consumerInfoKey, consumerInfo{
 		usings: []string{"Acme.Util"},
 		own:    []string{"Acme.Consumer"},
 		refs:   []string{"SecretHelper"},
 	})
+
+	ix := resolve.NewRuleIndex(func(r *rule.Rule, pkgRel string) resolve.Resolver { return l.Resolver })
+	ix.AddRule(c, consumerRule, consumerFile)
 	ix.Finish()
 
 	r := rule.NewRule("csharp_library", "util")
@@ -1148,4 +1169,265 @@ func TestResolveInternalsVisibleToFQNAndUsingAlias(t *testing.T) {
 	if got := r.AttrStrings("internals_visible_to"); !reflect.DeepEqual(got, want) {
 		t.Errorf("internals_visible_to = %v, want %v", got, want)
 	}
+}
+
+func TestResolveOutOmittedWhenUnique(t *testing.T) {
+	l, c, _ := setupLang(t, net10Directive, "common", "common/Swagger")
+
+	ix := resolve.NewRuleIndex(func(r *rule.Rule, pkgRel string) resolve.Resolver { return l.Resolver })
+	indexConsumer(t, l, c, ix, "csharp_library", "common/Swagger", "swagger", "", consumerInfo{
+		own: []string{"Agrifirm.Common.Swagger"},
+	})
+	ix.Finish()
+
+	r := rule.NewRule("csharp_library", "swagger")
+	input := resolveInput{own: []string{"Agrifirm.Common.Swagger"}}
+	l.Resolver.Resolve(c, ix, nil, r, input, label.New("", "common/Swagger", "swagger"))
+
+	if got := r.AttrString("out"); got != "" {
+		t.Errorf("out = %q, want empty when target name is unique", got)
+	}
+}
+
+func TestResolveOutNamespaceOnCollisionAndCaseInsensitive(t *testing.T) {
+	l, c, _ := setupLang(t, net10Directive,
+		"common",
+		"common/Models",
+		"common/DataReplication",
+		"common/DataReplication/Models",
+	)
+
+	ix := resolve.NewRuleIndex(func(r *rule.Rule, pkgRel string) resolve.Resolver { return l.Resolver })
+	indexConsumer(t, l, c, ix, "csharp_library", "common/Models", "Models", "", consumerInfo{
+		own: []string{"Agrifirm.Common.Models"},
+	})
+	indexConsumer(t, l, c, ix, "csharp_library", "common/DataReplication/Models", "models", "", consumerInfo{
+		own: []string{"Agrifirm.Common.DataReplication.Models"},
+	})
+	ix.Finish()
+
+	r1 := rule.NewRule("csharp_library", "Models")
+	l.Resolver.Resolve(c, ix, nil, r1, resolveInput{own: []string{"Agrifirm.Common.Models"}}, label.New("", "common/Models", "Models"))
+	if got := r1.AttrString("out"); got != "Agrifirm.Common.Models" {
+		t.Errorf("r1 out = %q, want Agrifirm.Common.Models", got)
+	}
+
+	r2 := rule.NewRule("csharp_library", "models")
+	l.Resolver.Resolve(c, ix, nil, r2, resolveInput{own: []string{"Agrifirm.Common.DataReplication.Models"}}, label.New("", "common/DataReplication/Models", "models"))
+	if got := r2.AttrString("out"); got != "Agrifirm.Common.DataReplication.Models" {
+		t.Errorf("r2 out = %q, want Agrifirm.Common.DataReplication.Models", got)
+	}
+}
+
+func TestResolveOutIdempotentAcrossRuns(t *testing.T) {
+	l, c, _ := setupLang(t, net10Directive, "common", "common/A", "common/A/Models", "common/B", "common/B/Models")
+
+	ix := resolve.NewRuleIndex(func(r *rule.Rule, pkgRel string) resolve.Resolver { return l.Resolver })
+	// Simulate second Gazelle run where out is already written on disk.
+	indexConsumer(t, l, c, ix, "csharp_library", "common/A/Models", "models", "Acme.A.Models", consumerInfo{
+		own: []string{"Acme.A.Models"},
+	})
+	indexConsumer(t, l, c, ix, "csharp_library", "common/B/Models", "models", "Acme.B.Models", consumerInfo{
+		own: []string{"Acme.B.Models"},
+	})
+	ix.Finish()
+
+	r := rule.NewRule("csharp_library", "models")
+	l.Resolver.Resolve(c, ix, nil, r, resolveInput{own: []string{"Acme.A.Models"}}, label.New("", "common/A/Models", "models"))
+	if got := r.AttrString("out"); got != "Acme.A.Models" {
+		t.Errorf("second-run out = %q, want Acme.A.Models (must be idempotent)", got)
+	}
+}
+
+func TestResolveOutFallsBackToPackagePathOnNamespaceCollisionOrMultiNamespace(t *testing.T) {
+	l, c, _ := setupLang(t, net10Directive,
+		"common",
+		"common/A",
+		"common/A/Models",
+		"common/B",
+		"common/B/Models",
+		"common/C",
+		"common/C/Models",
+	)
+
+	ix := resolve.NewRuleIndex(func(r *rule.Rule, pkgRel string) resolve.Resolver { return l.Resolver })
+	// A and B share the exact same namespace "Acme.Shared".
+	indexConsumer(t, l, c, ix, "csharp_library", "common/A/Models", "models", "", consumerInfo{
+		own: []string{"Acme.Shared"},
+	})
+	indexConsumer(t, l, c, ix, "csharp_library", "common/B/Models", "models", "", consumerInfo{
+		own: []string{"Acme.Shared"},
+	})
+	// C has multiple namespaces.
+	indexConsumer(t, l, c, ix, "csharp_library", "common/C/Models", "models", "", consumerInfo{
+		own: []string{"Acme.C.One", "Acme.C.Two"},
+	})
+	ix.Finish()
+
+	rA := rule.NewRule("csharp_library", "models")
+	l.Resolver.Resolve(c, ix, nil, rA, resolveInput{own: []string{"Acme.Shared"}}, label.New("", "common/A/Models", "models"))
+	if got := rA.AttrString("out"); got != "common.A.Models" {
+		t.Errorf("rA out = %q, want common.A.Models", got)
+	}
+
+	rB := rule.NewRule("csharp_library", "models")
+	l.Resolver.Resolve(c, ix, nil, rB, resolveInput{own: []string{"Acme.Shared"}}, label.New("", "common/B/Models", "models"))
+	if got := rB.AttrString("out"); got != "common.B.Models" {
+		t.Errorf("rB out = %q, want common.B.Models", got)
+	}
+
+	rC := rule.NewRule("csharp_library", "models")
+	l.Resolver.Resolve(c, ix, nil, rC, resolveInput{own: []string{"Acme.C.One", "Acme.C.Two"}}, label.New("", "common/C/Models", "models"))
+	if got := rC.AttrString("out"); got != "common.C.Models" {
+		t.Errorf("rC out = %q, want common.C.Models", got)
+	}
+}
+
+func TestResolveOutSyncsInternalsVisibleToForCrossPackageAndSiblingTests(t *testing.T) {
+	l, c, _ := setupLang(t, net10Directive,
+		"common",
+		"common/Mail",
+		"common/Mail/Utilities",
+		"common/Mail/Requests",
+		"common/Other",
+		"common/Other/Requests",
+	)
+
+	ix := resolve.NewRuleIndex(func(r *rule.Rule, pkgRel string) resolve.Resolver { return l.Resolver })
+	indexConsumer(t, l, c, ix, "csharp_library", "common/Mail/Requests", "requests", "", consumerInfo{
+		usings: []string{"Agrifirm.Common.Mail.Utilities"},
+		own:    []string{"Agrifirm.Common.Mail.Requests"},
+		refs:   []string{"EmbeddedResourceReader.GetResource"},
+	})
+	// Second "requests" target forces disambiguation of both "requests" targets.
+	indexConsumer(t, l, c, ix, "csharp_library", "common/Other/Requests", "requests", "", consumerInfo{
+		own: []string{"Agrifirm.Common.Other.Requests"},
+	})
+	// Colliding sibling test in common/Mail/Utilities vs common/Other/Requests.
+	indexConsumer(t, l, c, ix, "csharp_mstest_test", "common/Mail/Utilities", "utilities_mstest_test", "", consumerInfo{
+		own: []string{"Agrifirm.Common.Mail.Utilities.Tests"},
+	})
+	indexConsumer(t, l, c, ix, "csharp_mstest_test", "common/Other/Requests", "utilities_mstest_test", "", consumerInfo{
+		own: []string{"Agrifirm.Common.Other.Tests"},
+	})
+	ix.Finish()
+
+	r := rule.NewRule("csharp_library", "utilities")
+	r.SetAttr("internals_visible_to", []string{"utilities_mstest_test"})
+	input := resolveInput{
+		own:           []string{"Agrifirm.Common.Mail.Utilities"},
+		internalTypes: []string{"Agrifirm.Common.Mail.Utilities.EmbeddedResourceReader"},
+		siblingTests:  []string{"utilities_mstest_test"},
+	}
+	l.Resolver.Resolve(c, ix, nil, r, input, label.New("", "common/Mail/Utilities", "utilities"))
+
+	want := []string{
+		"Agrifirm.Common.Mail.Requests",
+		"Agrifirm.Common.Mail.Utilities.Tests",
+	}
+	if got := r.AttrStrings("internals_visible_to"); !reflect.DeepEqual(got, want) {
+		t.Errorf("internals_visible_to = %v, want %v", got, want)
+	}
+}
+
+func TestResolveOutKeepCommentAndHandWrittenAndStaleCleanup(t *testing.T) {
+	t.Run("keep comment on out is detected from AST and synced to internals_visible_to", func(t *testing.T) {
+		l, c, dir := setupLang(t, net10Directive, "common", "common/Util", "common/Req", "common/Other")
+		reqFile, err := rule.LoadData(filepath.Join(dir, "common/Req/BUILD.bazel"), "common/Req", []byte(`
+csharp_library(
+    name = "requests",
+    srcs = ["Req.cs"],
+    out = "Pinned.Requests", # keep
+)
+`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		reqRule := reqFile.Rules[0]
+		reqRule.SetPrivateAttr(consumerInfoKey, consumerInfo{
+			usings: []string{"Acme.Util"},
+			own:    []string{"Acme.Req"},
+			refs:   []string{"SecretHelper"},
+		})
+
+		ix := resolve.NewRuleIndex(func(r *rule.Rule, pkgRel string) resolve.Resolver { return l.Resolver })
+		ix.AddRule(c, reqRule, reqFile)
+		// Colliding target named "requests" in another package.
+		indexConsumer(t, l, c, ix, "csharp_library", "common/Other", "requests", "", consumerInfo{
+			own: []string{"Acme.Other"},
+		})
+		ix.Finish()
+
+		utilRule := rule.NewRule("csharp_library", "util")
+		l.Resolver.Resolve(c, ix, nil, utilRule, resolveInput{
+			own:           []string{"Acme.Util"},
+			internalTypes: []string{"Acme.Util.SecretHelper"},
+		}, label.New("", "common/Util", "util"))
+
+		if got, want := utilRule.AttrStrings("internals_visible_to"), []string{"Pinned.Requests"}; !reflect.DeepEqual(got, want) {
+			t.Errorf("internals_visible_to = %v, want %v (must honor # keep on out)", got, want)
+		}
+
+		// Resolving the pinned rule itself must not overwrite out (preserves # keep under gazelle fix).
+		genReq := rule.NewRule("csharp_library", "requests")
+		l.Resolver.Resolve(c, ix, nil, genReq, resolveInput{own: []string{"Acme.Req"}}, label.New("", "common/Req", "requests"))
+		if genReq.Attr("out") != nil {
+			t.Errorf("genReq out = %q, want nil so PostResolve preserves # keep", genReq.AttrString("out"))
+		}
+	})
+
+	t.Run("hand-written rule with explicit out is preserved under collision", func(t *testing.T) {
+		l, c, dir := setupLang(t, net10Directive, "common", "common/Util", "common/Manual", "common/Other")
+		writeFile(t, filepath.Join(dir, "common/Manual"), "M.cs", "using Acme.Util;\nnamespace Acme.Manual;\npublic class M { void F() { _ = nameof(SecretHelper); } }\n")
+		manualFile, err := rule.LoadData(filepath.Join(dir, "common/Manual/BUILD.bazel"), "common/Manual", []byte(`
+csharp_library(
+    name = "requests",
+    srcs = ["M.cs"],
+    out = "HandWritten.Requests",
+)
+`))
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		ix := resolve.NewRuleIndex(func(r *rule.Rule, pkgRel string) resolve.Resolver { return l.Resolver })
+		ix.AddRule(c, manualFile.Rules[0], manualFile)
+		indexConsumer(t, l, c, ix, "csharp_library", "common/Other", "requests", "", consumerInfo{
+			own: []string{"Acme.Other"},
+		})
+		ix.Finish()
+
+		utilRule := rule.NewRule("csharp_library", "util")
+		l.Resolver.Resolve(c, ix, nil, utilRule, resolveInput{
+			own:           []string{"Acme.Util"},
+			internalTypes: []string{"Acme.Util.SecretHelper"},
+		}, label.New("", "common/Util", "util"))
+
+		if got, want := utilRule.AttrStrings("internals_visible_to"), []string{"HandWritten.Requests"}; !reflect.DeepEqual(got, want) {
+			t.Errorf("internals_visible_to = %v, want %v", got, want)
+		}
+	})
+
+	t.Run("stale out on generated rule after collision disappears syncs internals_visible_to to name", func(t *testing.T) {
+		l, c, _ := setupLang(t, net10Directive, "common", "common/Util", "common/Req")
+
+		ix := resolve.NewRuleIndex(func(r *rule.Rule, pkgRel string) resolve.Resolver { return l.Resolver })
+		// Previously collided so disk had out = "Acme.Req", now sole "requests" target (no # keep).
+		indexConsumer(t, l, c, ix, "csharp_library", "common/Req", "requests", "Acme.Req", consumerInfo{
+			usings: []string{"Acme.Util"},
+			own:    []string{"Acme.Req"},
+			refs:   []string{"SecretHelper"},
+		})
+		ix.Finish()
+
+		utilRule := rule.NewRule("csharp_library", "util")
+		l.Resolver.Resolve(c, ix, nil, utilRule, resolveInput{
+			own:           []string{"Acme.Util"},
+			internalTypes: []string{"Acme.Util.SecretHelper"},
+		}, label.New("", "common/Util", "util"))
+
+		if got, want := utilRule.AttrStrings("internals_visible_to"), []string{"requests"}; !reflect.DeepEqual(got, want) {
+			t.Errorf("internals_visible_to = %v, want %v (stale unkept out must not linger in IVT)", got, want)
+		}
+	})
 }

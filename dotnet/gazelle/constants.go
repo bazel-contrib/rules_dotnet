@@ -13,6 +13,16 @@ const typeLanguageName = "csharp_type"
 // internal types can discover consumers during Resolve.
 const nsConsumerLanguageName = "csharp_ns_consumer"
 
+// asmNameLanguageName is the RuleIndex language under which every C# target
+// indexes its lowercase default assembly name (ru.Name()) for collision
+// detection.
+const asmNameLanguageName = "csharp_asm_name"
+
+// nsCandidateLanguageName is the RuleIndex language under which C# targets
+// declaring a single namespace index its lowercase value so namespace-based
+// disambiguation can detect namespace collisions.
+const nsCandidateLanguageName = "csharp_asm_ns"
+
 // namespacesKey is the private attribute under which generated csharp_library
 // and csharp_binary rules carry the namespaces their sources declare, so that
 // Imports can index them.
