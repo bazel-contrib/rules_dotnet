@@ -2,7 +2,9 @@ package gazelle
 
 import (
 	"fmt"
+	"io/fs"
 	"log"
+	"os"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -115,7 +117,7 @@ func (r *Resolver) Imports(c *config.Config, ru *rule.Rule, f *rule.File) []reso
 	if !hasConsumer && f != nil {
 		dir := filepath.Dir(f.Path)
 		var parsed []*parser.File
-		for _, src := range ru.AttrStrings("srcs") {
+		for _, src := range manualSrcs(dir, ru) {
 			if !strings.HasSuffix(src, ".cs") {
 				continue
 			}
@@ -726,4 +728,94 @@ func parentNamespace(ns string) string {
 		return ""
 	}
 	return ns[:i]
+}
+
+// manualSrcs returns the .cs source paths (relative to dir) of a hand-written
+// C# rule, supporting both explicit string lists and glob(...) expressions.
+func manualSrcs(dir string, ru *rule.Rule) []string {
+	if srcs := ru.AttrStrings("srcs"); len(srcs) > 0 {
+		return srcs
+	}
+	gv, ok := rule.ParseGlobExpr(ru.Attr("srcs"))
+	if !ok || len(gv.Patterns) == 0 {
+		return nil
+	}
+	var matched []string
+	_ = filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return nil
+		}
+		if d.IsDir() {
+			if path != dir && hasBuildFile(path) {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		rel, err := filepath.Rel(dir, path)
+		if err != nil {
+			return nil
+		}
+		rel = filepath.ToSlash(rel)
+		if !strings.HasSuffix(rel, ".cs") {
+			return nil
+		}
+		if matchAnyGlob(gv.Patterns, rel) && !matchAnyGlob(gv.Excludes, rel) {
+			matched = append(matched, rel)
+		}
+		return nil
+	})
+	sort.Strings(matched)
+	return matched
+}
+
+func hasBuildFile(dir string) bool {
+	for _, name := range []string{"BUILD.bazel", "BUILD"} {
+		if info, err := os.Stat(filepath.Join(dir, name)); err == nil && !info.IsDir() {
+			return true
+		}
+	}
+	return false
+}
+
+func matchAnyGlob(patterns []string, rel string) bool {
+	for _, p := range patterns {
+		if matchBazelGlob(p, rel) {
+			return true
+		}
+	}
+	return false
+}
+
+// matchBazelGlob matches a slash-separated relative path against a Bazel glob
+// pattern supporting "**" path-segment wildcards as well as filepath.Match
+// single-segment wildcards.
+func matchBazelGlob(pattern, rel string) bool {
+	return matchGlobSegments(strings.Split(pattern, "/"), strings.Split(rel, "/"))
+}
+
+func matchGlobSegments(pat, path []string) bool {
+	for len(pat) > 0 {
+		if pat[0] == "**" {
+			pat = pat[1:]
+			if len(pat) == 0 {
+				return true
+			}
+			for i := 0; i <= len(path); i++ {
+				if matchGlobSegments(pat, path[i:]) {
+					return true
+				}
+			}
+			return false
+		}
+		if len(path) == 0 {
+			return false
+		}
+		ok, err := filepath.Match(pat[0], path[0])
+		if err != nil || !ok {
+			return false
+		}
+		pat = pat[1:]
+		path = path[1:]
+	}
+	return len(path) == 0
 }

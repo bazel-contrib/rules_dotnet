@@ -1431,3 +1431,45 @@ csharp_library(
 		}
 	})
 }
+
+func TestImportsManualGlobSrcs(t *testing.T) {
+	l, c, dir := setupLang(t, net10Directive, "contracts", "contracts/Events", "contracts/SubPkg", "app")
+	writeFile(t, filepath.Join(dir, "contracts/Events"), "OrderCreated.cs", "namespace Acme.Contracts.Events;\npublic record OrderCreated;\n")
+	writeFile(t, filepath.Join(dir, "contracts/SubPkg"), "BUILD.bazel", "# subpackage boundary\n")
+	writeFile(t, filepath.Join(dir, "contracts/SubPkg"), "Ignored.cs", "namespace Acme.Contracts.SubPkg;\npublic class Ignored {}\n")
+
+	manualFile, err := rule.LoadData(filepath.Join(dir, "contracts/BUILD.bazel"), "contracts", []byte(`
+csharp_library(
+    name = "contracts",
+    srcs = glob(["**/*.cs"]),
+)
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	ix := resolve.NewRuleIndex(func(r *rule.Rule, pkgRel string) resolve.Resolver { return l.Resolver })
+	ix.AddRule(c, manualFile.Rules[0], manualFile)
+	ix.Finish()
+
+	appRule := rule.NewRule("csharp_library", "app")
+	l.Resolver.Resolve(c, ix, nil, appRule, resolveInput{
+		imports: []string{"Acme.Contracts.Events"},
+		own:     []string{"Acme.App"},
+	}, label.New("", "app", "app"))
+
+	if got, want := appRule.AttrStrings("deps"), []string{"//contracts"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("deps = %v, want %v", got, want)
+	}
+
+	// Files inside a subpackage with its own BUILD.bazel must not be globbed into the parent.
+	subRule := rule.NewRule("csharp_library", "sub_consumer")
+	l.Resolver.Resolve(c, ix, nil, subRule, resolveInput{
+		imports: []string{"Acme.Contracts.SubPkg"},
+		own:     []string{"Acme.App"},
+	}, label.New("", "app", "sub_consumer"))
+
+	if got := subRule.AttrStrings("deps"); len(got) != 0 {
+		t.Errorf("subpackage namespace should not be indexed by parent glob, got deps = %v", got)
+	}
+}
