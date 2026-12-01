@@ -1,3 +1,5 @@
+load("@bazel_skylib//:bzl_library.bzl", "bzl_library")
+
 "Tests for `//dotnet/settings:icu` set to the ICU the rules build, on the platform that loads it."
 
 load("//dotnet:defs.bzl", "csharp_binary")
@@ -58,4 +60,16 @@ one_build_test(
     name = "one_build_test",
     target_compatible_with = _LINUX,
     target_under_test = ":two_frameworks",
+)
+
+bzl_library(
+    name = "tests",
+    srcs = ["tests.bzl"],
+    visibility = ["//dotnet:__subpackages__"],
+    deps = [
+        "//dotnet/private/icu:settings",
+        "//dotnet/private/icu:sources",
+        "//dotnet/private/tests:utils",
+        "@bazel_skylib//lib:unittest",
+    ],
 )

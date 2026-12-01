@@ -1,0 +1,166 @@
+load(
+    "//dotnet:defs.bzl",
+    "csharp_library",
+    "csharp_mstest_test",
+)
+load(
+    ":deps_test.bzl",
+    "mstest_flag_override_test",
+    "mstest_kwarg_override_test",
+)
+
+csharp_library(
+    name = "custom_mstest_framework",
+    srcs = ["custom_marker.cs"],
+    target_frameworks = ["net9.0"],
+    exports = ["@paket.rules_dotnet_nuget_packages//mstest.testframework"],
+    deps = ["@paket.rules_dotnet_nuget_packages//mstest.testframework"],
+)
+
+csharp_library(
+    name = "custom_mstest_adapter",
+    srcs = ["custom_marker.cs"],
+    target_frameworks = ["net9.0"],
+    exports = ["@paket.rules_dotnet_nuget_packages//mstest.testadapter"],
+    deps = ["@paket.rules_dotnet_nuget_packages//mstest.testadapter"],
+)
+
+csharp_library(
+    name = "custom_testing_platform",
+    srcs = ["custom_marker.cs"],
+    target_frameworks = ["net9.0"],
+    exports = ["@paket.rules_dotnet_nuget_packages//microsoft.testing.platform"],
+    deps = ["@paket.rules_dotnet_nuget_packages//microsoft.testing.platform"],
+)
+
+csharp_library(
+    name = "stub_mstest_framework",
+    srcs = ["custom_marker.cs"],
+    target_frameworks = ["net9.0"],
+)
+
+csharp_library(
+    name = "stub_mstest_adapter",
+    srcs = ["custom_marker.cs"],
+    target_frameworks = ["net9.0"],
+)
+
+csharp_library(
+    name = "stub_testing_platform",
+    srcs = ["custom_marker.cs"],
+    target_frameworks = ["net9.0"],
+)
+
+csharp_mstest_test(
+    name = "MSTestTest",
+    srcs = ["mstesttest.cs"],
+    target_frameworks = ["net9.0"],
+)
+
+csharp_mstest_test(
+    name = "MSTestExplicitNoneTest",
+    srcs = ["mstesttest.cs"],
+    mstest_testframework = None,
+    target_frameworks = ["net9.0"],
+)
+
+csharp_mstest_test(
+    name = "MSTestPartialOverrideTest",
+    srcs = ["mstesttest.cs"],
+    mstest_testframework = ":custom_mstest_framework",
+    target_frameworks = ["net9.0"],
+)
+
+csharp_mstest_test(
+    name = "MSTestFullOverrideTest",
+    srcs = ["mstesttest.cs"],
+    microsoft_testing_platform = ":custom_testing_platform",
+    mstest_testadapter = ":custom_mstest_adapter",
+    mstest_testframework = ":custom_mstest_framework",
+    target_frameworks = ["net9.0"],
+)
+
+csharp_mstest_test(
+    name = "MSTestStubFullOverrideTarget",
+    srcs = ["mstesttest.cs"],
+    microsoft_testing_platform = ":stub_testing_platform",
+    mstest_testadapter = ":stub_mstest_adapter",
+    mstest_testframework = ":stub_mstest_framework",
+    tags = ["manual"],
+    target_frameworks = ["net9.0"],
+    deps = select({
+        "//conditions:default": [],
+    }),
+)
+
+csharp_mstest_test(
+    name = "MSTestStubPartialOverrideTarget",
+    srcs = ["mstesttest.cs"],
+    mstest_testframework = ":stub_mstest_framework",
+    tags = ["manual"],
+    target_frameworks = ["net9.0"],
+)
+
+mstest_kwarg_override_test(
+    name = "mstest_kwarg_override_test",
+    expected_input_substrings = ["custom_mstest_framework.dll"],
+    target_under_test = ":MSTestPartialOverrideTest",
+)
+
+mstest_kwarg_override_test(
+    name = "mstest_full_kwarg_override_test",
+    expected_input_substrings = [
+        "custom_mstest_framework.dll",
+        "custom_mstest_adapter.dll",
+        "custom_testing_platform.dll",
+    ],
+    target_under_test = ":MSTestFullOverrideTest",
+)
+
+mstest_kwarg_override_test(
+    name = "mstest_replaces_defaults_and_select_deps_test",
+    expected_input_substrings = [
+        "stub_mstest_framework.dll",
+        "stub_mstest_adapter.dll",
+        "stub_testing_platform.dll",
+    ],
+    target_under_test = ":MSTestStubFullOverrideTarget",
+    unexpected_input_substrings = [
+        "Microsoft.VisualStudio.TestPlatform.TestFramework.dll",
+        "MSTest.TestAdapter.dll",
+        "Microsoft.Testing.Platform.dll",
+    ],
+)
+
+mstest_flag_override_test(
+    name = "mstest_flag_override_test",
+    expected_input_substrings = [
+        "custom_mstest_framework.dll",
+        "custom_mstest_adapter.dll",
+        "custom_testing_platform.dll",
+    ],
+    target_under_test = ":MSTestTest",
+)
+
+mstest_flag_override_test(
+    name = "mstest_explicit_none_follows_flags_test",
+    expected_input_substrings = [
+        "custom_mstest_framework.dll",
+        "custom_mstest_adapter.dll",
+        "custom_testing_platform.dll",
+    ],
+    target_under_test = ":MSTestExplicitNoneTest",
+)
+
+mstest_flag_override_test(
+    name = "mstest_kwarg_precedence_over_flags_test",
+    expected_input_substrings = [
+        "stub_mstest_framework.dll",
+        "custom_mstest_adapter.dll",
+        "custom_testing_platform.dll",
+    ],
+    target_under_test = ":MSTestStubPartialOverrideTarget",
+    unexpected_input_substrings = [
+        "custom_mstest_framework.dll",
+    ],
+)

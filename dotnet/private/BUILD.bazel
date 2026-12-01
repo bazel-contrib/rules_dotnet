@@ -125,24 +125,6 @@ config_setting(
 )
 
 bzl_library(
-    name = "nuget_version",
-    srcs = ["nuget_version.bzl"],
-    visibility = ["//dotnet:__subpackages__"],
-)
-
-bzl_library(
-    name = "providers",
-    srcs = ["providers.bzl"],
-    visibility = ["//dotnet:__subpackages__"],
-)
-
-bzl_library(
-    name = "resolved_toolchain",
-    srcs = ["resolved_toolchain.bzl"],
-    visibility = ["//dotnet:__subpackages__"],
-)
-
-bzl_library(
     name = "portable_rids",
     srcs = ["portable_rids.bzl"],
     visibility = ["//dotnet:__subpackages__"],
@@ -150,26 +132,8 @@ bzl_library(
 )
 
 bzl_library(
-    name = "semver",
-    srcs = ["semver.bzl"],
-    visibility = ["//dotnet:__subpackages__"],
-)
-
-bzl_library(
-    name = "toolchains_repo",
-    srcs = ["toolchains_repo.bzl"],
-    visibility = ["//dotnet:__subpackages__"],
-)
-
-bzl_library(
     name = "msbuild_condition",
     srcs = ["msbuild_condition.bzl"],
-    visibility = ["//dotnet:__subpackages__"],
-)
-
-bzl_library(
-    name = "xml",
-    srcs = ["xml.bzl"],
     visibility = ["//dotnet:__subpackages__"],
 )
 
@@ -245,4 +209,40 @@ host_tool_pack(
     bands = ILCOMPILER_PACK_LOOKUP_TABLE,
     tags = ["manual"],
     visibility = ["//visibility:public"],
+)
+
+bzl_library(
+    name = "nuget_version",
+    srcs = ["nuget_version.bzl"],
+    visibility = ["//dotnet:__subpackages__"],
+)
+
+bzl_library(
+    name = "providers",
+    srcs = ["providers.bzl"],
+    visibility = ["//dotnet:__subpackages__"],
+)
+
+bzl_library(
+    name = "resolved_toolchain",
+    srcs = ["resolved_toolchain.bzl"],
+    visibility = ["//dotnet:__subpackages__"],
+)
+
+bzl_library(
+    name = "semver",
+    srcs = ["semver.bzl"],
+    visibility = ["//dotnet:__subpackages__"],
+)
+
+bzl_library(
+    name = "toolchains_repo",
+    srcs = ["toolchains_repo.bzl"],
+    visibility = ["//dotnet:__subpackages__"],
+)
+
+bzl_library(
+    name = "xml",
+    srcs = ["xml.bzl"],
+    visibility = ["//dotnet:__subpackages__"],
 )

@@ -134,3 +134,21 @@ alias(
     }),
     visibility = ["//visibility:public"],
 )
+
+label_flag(
+    name = "mstest_testframework",
+    build_setting_default = "@paket.rules_dotnet_nuget_packages//mstest.testframework",
+    visibility = ["//visibility:public"],
+)
+
+label_flag(
+    name = "mstest_testadapter",
+    build_setting_default = "@paket.rules_dotnet_nuget_packages//mstest.testadapter",
+    visibility = ["//visibility:public"],
+)
+
+label_flag(
+    name = "microsoft_testing_platform",
+    build_setting_default = "@paket.rules_dotnet_nuget_packages//microsoft.testing.platform",
+    visibility = ["//visibility:public"],
+)
