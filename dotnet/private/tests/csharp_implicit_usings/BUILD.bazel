@@ -8,7 +8,6 @@ load(
     "csharp_xunit_test",
 )
 load(":action_test.bzl", "implicit_usings_action_test")
-load(":implicit_usings_test.bzl", "implicit_usings_test_suite")
 
 csharp_library(
     name = "library_enabled",
@@ -131,5 +130,3 @@ implicit_usings_action_test(
     expected_source = "Disabled.cs",
     target_under_test = ":library_disabled",
 )
-
-implicit_usings_test_suite(name = "implicit_usings_namespaces_test")

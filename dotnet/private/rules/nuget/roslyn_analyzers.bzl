@@ -32,6 +32,7 @@ _SDK_FEATURE_BAND_TO_ROSLYN = {
     (10, 0, 2): (5, 1),
     (10, 0, 3): (5, 2),
     (10, 0, 4): (5, 3),
+    (11, 0, 1): (5, 12),
 }
 
 _ANALYZER_LANGUAGES = {

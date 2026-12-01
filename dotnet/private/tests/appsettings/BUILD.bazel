@@ -10,6 +10,6 @@ bzl_library(
     deps = [
         "//dotnet:defs",
         "//dotnet/private/tests:utils",
-        "@rules_testing//lib:analysis_test",
+        "@rules_testing//lib:analysis_test_bzl",
     ],
 )

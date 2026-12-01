@@ -16,7 +16,7 @@ load("//dotnet/private:toolchains_repo.bzl", "PLATFORMS")
 BOOTSTRAP_SDK_VERSION = "11.0.100"
 
 # The TFM band of the bootstrap SDK; the tool's csproj targets it.
-TOOL_TFM = "net10.0"
+TOOL_TFM = "net11.0"
 
 # The complete transitive .nupkg closure of the tool: (id, version, sha512 of
 # the .nupkg as an SRI string). Repin procedure: `dotnet restore

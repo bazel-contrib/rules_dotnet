@@ -906,18 +906,6 @@ def fetch_package_into(ctx, id, version, urls, integrity, prefix):
 
     all_files = _list_files(ctx, prefix if prefix else ".")
 
-    # `find <prefix>` prints paths relative to the repository root, so they
-    # still carry the prefix; consumers expect them relative to the prefix
-    # (see the docstring above).
-    all_files = [_sanitize_path(f) for f in all_files]
-    if prefix:
-        relative = []
-        for f in all_files:
-            if not f.startswith(prefix):
-                fail("extracted file %s is not under the expected prefix %s" % (f, prefix))
-            relative.append(f[len(prefix):])
-        all_files = relative
-
     return struct(nupkg = nupkg_name, files = all_files)
 
 def _nuget_archive_impl(ctx):

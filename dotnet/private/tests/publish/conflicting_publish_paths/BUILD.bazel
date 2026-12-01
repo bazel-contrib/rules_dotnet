@@ -220,7 +220,6 @@ publish_succeeds_test(
     target_under_test = ":duplicate_packaged_assemblies",
 )
 
-<<<<<<< HEAD
 # A composite image compiles the assembly that is published, not both.
 publish_binary(
     name = "duplicate_packaged_assemblies_composite",
