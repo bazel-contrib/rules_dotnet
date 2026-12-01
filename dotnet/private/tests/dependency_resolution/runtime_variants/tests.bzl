@@ -107,6 +107,15 @@ def _nearest_framework_is_kept_test_impl(ctx):
         selected = select_runtime_variants([_shared(framework) for framework in frameworks])
         asserts.equals(env, [kept], [dep.libs[0].dirname.rpartition("/")[2] for dep in selected], str(frameworks))
 
+    for (frameworks, kept) in [
+        (["net48", "netstandard2.0"], "net48"),
+        (["netstandard2.0", "net48"], "net48"),
+        (["net472", "net48"], "net48"),
+        (["net462", "net472"], "net472"),
+    ]:
+        selected = select_runtime_variants([_shared(framework) for framework in frameworks], target_framework = "net48")
+        asserts.equals(env, [kept], [dep.libs[0].dirname.rpartition("/")[2] for dep in selected], "net48: " + str(frameworks))
+
     return unittest.end(env)
 
 _nearest_framework_is_kept_test = unittest.make(_nearest_framework_is_kept_test_impl)

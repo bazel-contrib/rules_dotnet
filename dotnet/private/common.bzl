@@ -1125,7 +1125,7 @@ def _variant_framework(dep):
     folder = dep.libs[0].dirname.rpartition("/")[2]
     return folder if folder in FRAMEWORK_COMPATIBILITY else None
 
-def _preferred_variant(variants):
+def _preferred_variant(variants, consumer_framework = _ANY_APPLICATION):
     """The position of the configuration an application loads, as NuGet would pick its assets."""
     by_framework = {}
     for (position, dep) in enumerate(variants):
@@ -1133,27 +1133,30 @@ def _preferred_variant(variants):
         if framework:
             by_framework.setdefault(framework, position)
 
-    chosen = get_dependency_target_framework(_ANY_APPLICATION, by_framework.keys())
+    chosen = get_dependency_target_framework(consumer_framework, by_framework.keys())
     return by_framework[chosen] if chosen else 0
 
-def select_runtime_variants(transitive_runtime_deps):
-    """Keeps one configuration of each library: the one the application loads.
+def select_runtime_variants(transitive_runtime_deps, target_framework = None):
+    """Keeps one configuration of each library: the one the consumer loads.
 
-    A library is built once per framework its consumers ask for, so a .NET
-    application can reach a multi-targeted library both as `netstandard2.0`
-    and, through a .NET Framework library, as `net48`. Only one `Shared.dll`
-    can be loaded or published, and deps.json and the publish have to agree on
-    it: the nearest framework, .NET Framework only when nothing else fits.
+    A library is built once per framework its consumers ask for, so a .NET or
+    .NET Framework target can reach a multi-targeted library through both a
+    `netstandard2.0` dependency and a `net48` dependency. Only one `Shared.dll`
+    can be loaded or published, so NuGet's nearest-framework rule for
+    `target_framework` (defaulting to the newest .NET framework) picks it.
 
     Different targets that build the same assembly are all kept, for the
     publish to report.
 
     Args:
-        transitive_runtime_deps: The application's `DotnetAssemblyRuntimeInfo`s.
+        transitive_runtime_deps: The consumer's `DotnetAssemblyRuntimeInfo`s.
+        target_framework: Optional target framework moniker of the consumer;
+            defaults to the newest .NET framework.
 
     Returns:
         `transitive_runtime_deps`, in order, without the other configurations.
     """
+    consumer_framework = target_framework or _ANY_APPLICATION
     by_library = {}
     for (index, dep) in enumerate(transitive_runtime_deps):
         by_library.setdefault("{}/{}".format(dep.name, dep.version), []).append(index)
@@ -1170,7 +1173,7 @@ def select_runtime_variants(transitive_runtime_deps):
                 by_identity.setdefault(identity, []).append(index)
 
         for variants in by_identity.values():
-            kept = variants[_preferred_variant([transitive_runtime_deps[index] for index in variants])]
+            kept = variants[_preferred_variant([transitive_runtime_deps[index] for index in variants], consumer_framework)]
             for index in variants:
                 if index != kept:
                     dropped[index] = None

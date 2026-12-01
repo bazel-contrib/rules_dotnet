@@ -228,10 +228,9 @@ def _netframework_no_deps_json_test(name):
 def _netframework_no_deps_json_test_impl(env, target):
     paths = _publish_relative_paths(target, "net48")
 
-    # .NET Framework resolves a Windows RID for managed assemblies even when
-    # `runtime_identifier` is omitted, staging managed libraries flat at the
-    # root while keeping NuGet Windows native assets under `runtimes/win-*/native/`
-    # for `AnyCPU` P/Invoke probing without emitting non-Windows runtimes or a
+    # .NET Framework stages managed libraries flat at the root while keeping
+    # NuGet Windows native assets under `runtimes/win-*/native/` (matching
+    # MSBuild's `AnyCPU` output) without emitting non-Windows runtimes or a
     # `.deps.json` file.
     env.expect.that_collection(paths).contains_at_least([
         "netfx_lib.dll",
@@ -277,6 +276,77 @@ def _netframework_rid_flattens_natives_test_impl(env, target):
         "netfx_lib.deps.json",
         "runtimes/win-x64/native/rocksdb.dll",
     ])
+
+def _netframework_multitargeted_dep_test(name):
+    csharp_library(
+        name = name + "_shared",
+        srcs = ["PrivateDep.cs"],
+        out = "Shared",
+        langversion = "10.0",
+        tags = ["manual"],
+        target_frameworks = ["netstandard2.0", "net48"],
+    )
+
+    csharp_library(
+        name = name + "_via_netstandard",
+        srcs = ["PrivateDep.cs"],
+        langversion = "10.0",
+        tags = ["manual"],
+        target_frameworks = ["netstandard2.0"],
+        deps = [":" + name + "_shared"],
+    )
+
+    csharp_library(
+        name = name + "_via_net48",
+        srcs = ["PrivateDep.cs"],
+        langversion = "10.0",
+        tags = ["manual"],
+        target_frameworks = ["net48"],
+        deps = [":" + name + "_shared"],
+    )
+
+    csharp_library(
+        name = name + "_plugin",
+        srcs = ["PrivateDep.cs"],
+        langversion = "10.0",
+        tags = ["manual"],
+        target_frameworks = ["net48"],
+        deps = [
+            ":" + name + "_via_netstandard",
+            ":" + name + "_via_net48",
+        ],
+    )
+
+    publish_library(
+        name = name + "_publish",
+        library = ":" + name + "_plugin",
+        tags = ["manual"],
+        target_framework = "net48",
+    )
+
+    analysis_test(
+        name = name,
+        impl = _netframework_multitargeted_dep_test_impl,
+        target = name + "_publish",
+    )
+
+def _netframework_multitargeted_dep_test_impl(env, target):
+    paths = _publish_relative_paths(target, "net48")
+    env.expect.that_collection(paths).contains_at_least([
+        target.label.name.removesuffix("_publish") + "_plugin.dll",
+        target.label.name.removesuffix("_publish") + "_via_netstandard.dll",
+        target.label.name.removesuffix("_publish") + "_via_net48.dll",
+        "Shared.dll",
+    ])
+
+    copy_action = _actions(target, ["DotnetPublishCopy"])[0]
+    shared_inputs = [
+        file.short_path
+        for file in _copied(target, copy_action)
+        if file.basename == "Shared.dll"
+    ]
+    env.expect.that_collection(shared_inputs).has_size(1)
+    env.expect.that_str(shared_inputs[0]).contains("/net48/Shared.dll")
 
 def _netframework_rejects_non_windows_rid_test(name):
     publish_library(
@@ -393,6 +463,7 @@ def publish_library_test_suite(name):
             _wrong_target_framework_fails_test,
             _netframework_no_deps_json_test,
             _netframework_rid_flattens_natives_test,
+            _netframework_multitargeted_dep_test,
             _netframework_rejects_non_windows_rid_test,
             _windows_desktop_rejects_non_windows_rid_test,
             _include_deps_json_false_test,

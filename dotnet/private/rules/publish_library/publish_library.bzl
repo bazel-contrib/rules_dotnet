@@ -229,7 +229,7 @@ def _publish_library_impl(ctx):
         for dep in runtime_info.deps.to_list()
         if dep.name not in excluded_names
     ]
-    transitive_runtime_deps = unexcluded_deps if is_netfx else select_runtime_variants(unexcluded_deps)
+    transitive_runtime_deps = select_runtime_variants(unexcluded_deps, target_framework)
 
     windows_only = [framework for framework in runtime_frameworks(runtime_info, transitive_runtime_deps) if framework in WINDOWS_ONLY_FRAMEWORKS]
     if windows_only and runtime_identifier and not runtime_identifier.startswith("win"):
@@ -332,10 +332,12 @@ When `runtime_identifier` is omitted on .NET / .NET Standard, the publish is
 portable and carries every runtime identifier's assets from NuGet packages under
 `runtimes/<rid>/`. On .NET Framework, omitting `runtime_identifier` stages
 managed dependencies flat at the publish root and keeps NuGet Windows native
-assets under `runtimes/win-*/native/` for `AnyCPU` P/Invoke probing; setting
-`runtime_identifier` stages both managed and native dependencies flat at the
-publish root. When `runtime_identifier` is set, only that runtime's assets
-(including workspace-built native libraries) are included.
+assets under `runtimes/win-*/native/`, matching MSBuild's `AnyCPU` output (for
+packages whose managed loaders resolve architecture-specific native libraries
+from `runtimes/win-*/native/`); setting `runtime_identifier` stages both managed
+and native dependencies flat at the publish root. When `runtime_identifier` is
+set, only that runtime's assets (including workspace-built native libraries) are
+included.
 
 For plugins and add-ins that load into a host application (`AssemblyLoadContext`
 on .NET Core, `AppDomain` on .NET Framework, VSIX extensions, MSBuild tasks),
@@ -364,8 +366,9 @@ provides, matching MSBuild's `<ProjectReference Private="false" ExcludeAssets="r
         "runtime_identifier": attr.string(
             doc = """The runtime identifier to publish for. When unset on .NET / .NET Standard,
             the publish is portable and carries every runtime identifier's assets from NuGet
-            packages under `runtimes/<rid>/`; on .NET Framework, a Windows runtime identifier
-            matching the target platform architecture is used.""",
+            packages under `runtimes/<rid>/`; on .NET Framework, omitting it produces an
+            `AnyCPU` layout (managed assemblies at the root and NuGet Windows native assets
+            under `runtimes/win-*/native/`).""",
             default = "",
         ),
         "exclude_deps": attr.label_list(
