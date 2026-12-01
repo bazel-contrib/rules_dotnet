@@ -370,34 +370,36 @@ TESTS = [
         expected_refs = ["lib/netstandard2.0/A.dll"],
     ),
     nuget_resolution_test(
-        name = "the_lowest_roslyn_analyzers_are_used_whole",
+        name = "the_highest_compatible_roslyn_analyzers_are_used_whole",
         # An analyzer folder can be qualified by the Roslyn it was built
-        # against. The lowest is the one every compiler can load, and all of
-        # its assemblies are needed, not just the first.
+        # against. The highest folder compatible with the active SDK's Roslyn
+        # compiler is chosen, and all of its assemblies are needed.
         files = [
             "lib/netstandard2.0/A.dll",
             "analyzers/dotnet/roslyn3.8/cs/One.dll",
             "analyzers/dotnet/roslyn3.8/cs/Two.dll",
             "analyzers/dotnet/roslyn4.0/cs/One.dll",
+            "analyzers/dotnet/roslyn4.0/cs/Two.dll",
         ],
         expected_analyzers_csharp = [
-            "analyzers/dotnet/roslyn3.8/cs/One.dll",
-            "analyzers/dotnet/roslyn3.8/cs/Two.dll",
+            "analyzers/dotnet/roslyn4.0/cs/One.dll",
+            "analyzers/dotnet/roslyn4.0/cs/Two.dll",
         ],
         expected_libs = ["lib/netstandard2.0/A.dll"],
         expected_refs = ["lib/netstandard2.0/A.dll"],
     ),
     nuget_resolution_test(
         name = "roslyn_folders_are_ordered_by_version_not_by_name",
-        # `roslyn10.0` sorts before `roslyn4.0` as a string, and `roslyn4.10`
-        # before `roslyn4.9`. Neither is the lower version.
+        # `roslyn99.0` is newer than any current SDK and must be skipped, while
+        # `roslyn3.10` sorts before `roslyn3.9` as a string yet is the higher
+        # compatible version across every supported .NET SDK (6.0+ / Roslyn 4.0+).
         files = [
             "lib/netstandard2.0/A.dll",
-            "analyzers/dotnet/roslyn10.0/cs/Ten.dll",
-            "analyzers/dotnet/roslyn4.10/cs/FourTen.dll",
-            "analyzers/dotnet/roslyn4.9/cs/FourNine.dll",
+            "analyzers/dotnet/roslyn99.0/cs/NinetyNine.dll",
+            "analyzers/dotnet/roslyn3.10/cs/ThreeTen.dll",
+            "analyzers/dotnet/roslyn3.9/cs/ThreeNine.dll",
         ],
-        expected_analyzers_csharp = ["analyzers/dotnet/roslyn4.9/cs/FourNine.dll"],
+        expected_analyzers_csharp = ["analyzers/dotnet/roslyn3.10/cs/ThreeTen.dll"],
         expected_libs = ["lib/netstandard2.0/A.dll"],
         expected_refs = ["lib/netstandard2.0/A.dll"],
     ),

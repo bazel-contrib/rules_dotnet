@@ -1,9 +1,12 @@
 load("@bazel_lib//:bzl_library.bzl", "bzl_library")
+load("//dotnet/private/tests/nuget_resolution:roslyn_analyzers_test.bzl", "roslyn_analyzers_test_suite")
 load("//dotnet/private/tests/nuget_resolution/internal:assertions.bzl", "resolution_test", "resolved_package")
 load("//dotnet/private/tests/nuget_resolution/internal:targets.bzl", "nuget_resolution_tests")
 
 # One target per declaration in tests.bzl.
 nuget_resolution_tests()
+
+roslyn_analyzers_test_suite(name = "roslyn_analyzers_test")
 
 # The one test that resolves a package that was actually fetched: everything
 # else skips the download and lays the package out from a list of paths.

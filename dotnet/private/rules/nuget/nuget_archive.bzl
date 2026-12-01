@@ -39,6 +39,10 @@ load(
 )
 load("//dotnet/private/sdk:frameworks.bzl", "framework_platform", "normalize_platform_framework")
 load(
+    "//dotnet/private/rules/nuget:roslyn_analyzers.bzl",
+    "parse_roslyn_folder",
+)
+load(
     "//dotnet/private/sdk:rids.bzl",
     "RUNTIME_GRAPH",
 )
@@ -244,8 +248,11 @@ def _process_analyzer_file(groups, file):
         groups["analyzers"]["dotnet"].append(file)
     elif len(parts) == 4:
         _add_language_analyzer(groups, parts[2], file)
-    elif len(parts) == 5:
-        groups["analyzers_by_roslyn"].setdefault(parts[3], {}).setdefault(parts[2], []).append(file)
+    elif len(parts) == 5 and parse_roslyn_folder(parts[2]) != None:
+        # Keep every valid Roslyn-versioned analyzer folder in the archive;
+        # `import_library` selects the highest version compatible with the
+        # active toolchain's SDK at analysis time.
+        _add_language_analyzer(groups, parts[3], file)
 
 def _add_language_analyzer(groups, language, file):
     group = groups["analyzers"].get("dotnet/%s" % language)
@@ -253,40 +260,6 @@ def _add_language_analyzer(groups, language, file):
     # A folder naming something other than a language rules_dotnet compiles.
     if group != None:
         group.append(file)
-
-def _roslyn_order(folder):
-    """Orders a `roslyn<major>.<minor>` folder by version rather than by name.
-
-    Args:
-      folder: The folder name as it appears under `analyzers/dotnet`.
-
-    Returns:
-      A sort key. Folders that do not name a Roslyn version order after every
-      one that does, so they are only reached when nothing else is on offer.
-    """
-    if not folder.startswith("roslyn"):
-        return [1]
-
-    order = [0]
-
-    for part in folder[len("roslyn"):].split("."):
-        if not part.isdigit():
-            return [1]
-
-        order.append(int(part))
-
-    return order
-
-# The Roslyn an analyzer was built against. The SDK takes the newest version the
-# running compiler can load; rules_dotnet does not know that version, so it takes
-# the lowest, which every compiler can load.
-# See https://github.com/dotnet/sdk/issues/20355.
-def _resolve_roslyn_analyzers(groups):
-    for (language, by_version) in groups["analyzers_by_roslyn"].items():
-        lowest = sorted(by_version.keys(), key = _roslyn_order)[0]
-
-        for file in by_version[lowest]:
-            _add_language_analyzer(groups, language, file)
 
 def _process_portable_runtimes_file(group, parts, file):
     """Records a `runtimes` file for a RID-less restore, which keeps every RID folder as spelled.
@@ -459,11 +432,9 @@ def _new_groups():
         # Format: tools/<TFM>/any/...
         # NB: Dotnet requires portable assemblies in the tools folder, so RID is always 'any'
         "tools": {},
-        # Bookkeeping rather than assets: analyzers still keyed by the Roslyn
-        # they were built against, the `lib`/`ref` folder names that do not name
-        # a framework rules_dotnet can target, and the frameworks the package
-        # supports through MSBuild assets rather than assemblies.
-        "analyzers_by_roslyn": {},
+        # Bookkeeping rather than assets: the `lib`/`ref` folder names that do
+        # not name a framework rules_dotnet can target, and the frameworks the
+        # package supports through MSBuild assets rather than assemblies.
         "unsupported_tfms": {},
         "build_compat": {
             "any": False,
@@ -517,8 +488,6 @@ def _group_package_files(id, all_files):
             groups["metadata"][kind] = file
         elif not in_folder and lower.endswith(".nuspec"):
             groups["metadata"]["nuspec"] = file
-
-    _resolve_roslyn_analyzers(groups)
 
     # The runtime group comes from `lib` alone. `ref` never contributes to it,
     # and never constrains which `lib` entry is picked.
