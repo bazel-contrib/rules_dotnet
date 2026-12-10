@@ -52,6 +52,7 @@ namespace FSharpCompilerWorker
             int Compile(List<string> arguments, StringBuilder output)
             {
                 arguments = Worker.ResolveInputLinks(arguments, "-r:", "--reference:");
+                arguments = PdbRoot.Apply(arguments);
 
                 // A type provider's designer assembly is loaded into the default
                 // load context, which holds one assembly per simple name and cannot
@@ -69,6 +70,169 @@ namespace FSharpCompilerWorker
             }
 
             return persistent ? Worker.RunWorkerLoop(Compile) : Worker.RunOnce(Compile, rest);
+        }
+
+        /// <summary>
+        /// Gives fsc a <c>--pdb:</c> path whose root has the same length in every
+        /// execution root.
+        /// </summary>
+        /// <remarks>
+        /// fsc sizes the CodeView entry of the PE debug directory from the
+        /// absolute pdb path before the pathmap applies, and pads the rest of it
+        /// with zeros, so the assembly would otherwise change with the length of
+        /// the directory the worker runs in. That directory is the same for the
+        /// life of the process, so the root is made once. compiler_wrapper.sh and
+        /// compiler_wrapper.bat do the same when the worker is off.
+        /// </remarks>
+        private static class PdbRoot
+        {
+            private const string Prefix = "rules_dotnet_fsc.";
+
+            private static readonly Lazy<string?> Root = new(Create);
+
+            public static List<string> Apply(List<string> arguments)
+            {
+                var index = arguments.FindIndex(a => a.StartsWith("--pdb:", StringComparison.Ordinal));
+                if (index < 0)
+                {
+                    return arguments;
+                }
+
+                var pdb = arguments[index]["--pdb:".Length..];
+                var root = Path.IsPathRooted(pdb) ? null : Root.Value;
+                if (root == null)
+                {
+                    return arguments;
+                }
+
+                var rewritten = new List<string>(arguments);
+                rewritten[index] = "--pdb:" + Path.Combine(root, pdb.Replace('/', Path.DirectorySeparatorChar));
+                rewritten.Add("--pathmap:" + root + "=.");
+                return rewritten;
+            }
+
+            private static string? Create()
+            {
+                // The kernel resolves it for whichever process opens it, and fsc,
+                // in this process or a child, runs in the worker's directory.
+                if (OperatingSystem.IsLinux() && Directory.Exists("/proc/self/cwd"))
+                {
+                    return "/proc/self/cwd";
+                }
+
+                try
+                {
+                    // Bazel points TEMP and TMPDIR into the output base, whose
+                    // length varies, so the link goes into the system's own.
+                    var temp = OperatingSystem.IsWindows()
+                        ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "Temp")
+                        : "/tmp";
+                    if (OperatingSystem.IsWindows())
+                    {
+                        RemoveStaleJunctions(temp);
+                    }
+
+                    var cwd = Directory.GetCurrentDirectory();
+                    for (var attempt = 0; attempt < 20; attempt++)
+                    {
+                        // A fixed-length name; the pathmap hides the random part.
+                        var link = Path.Combine(temp, Prefix + Random.Shared.Next(10_000_000, 100_000_000));
+                        if (Directory.Exists(link) || File.Exists(link))
+                        {
+                            continue;
+                        }
+
+                        if (OperatingSystem.IsWindows())
+                        {
+                            // A junction, unlike a symbolic link, needs no privilege.
+                            // mklink fails if another process took the name first.
+                            if (!MakeJunction(link, cwd))
+                            {
+                                continue;
+                            }
+                        }
+                        else
+                        {
+                            Directory.CreateSymbolicLink(link, cwd);
+                        }
+
+                        AppDomain.CurrentDomain.ProcessExit += (_, _) => RemoveLink(link);
+                        return link;
+                    }
+                }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
+                {
+                }
+
+                // The assembly is still correct; only its padding keeps following
+                // the length of the execution root.
+                return null;
+            }
+
+            private static bool MakeJunction(string link, string target)
+            {
+                var startInfo = new System.Diagnostics.ProcessStartInfo
+                {
+                    FileName = Environment.GetEnvironmentVariable("ComSpec") ?? "cmd.exe",
+                    // Its stdout is the worker protocol's stream; keep mklink off it.
+                    RedirectStandardOutput = true,
+                    RedirectStandardError = true,
+                    UseShellExecute = false,
+                };
+                foreach (var argument in new[] { "/c", "mklink", "/J", link, target })
+                {
+                    startInfo.ArgumentList.Add(argument);
+                }
+
+                using var process = System.Diagnostics.Process.Start(startInfo);
+                if (process == null)
+                {
+                    return false;
+                }
+
+                var standardOutput = process.StandardOutput.ReadToEndAsync();
+                process.StandardError.ReadToEnd();
+                standardOutput.GetAwaiter().GetResult();
+                process.WaitForExit();
+                return process.ExitCode == 0;
+            }
+
+            /// <summary>
+            /// Removes the junctions a killed worker or wrapper left behind: only
+            /// those with this prefix and older than any compile takes, and only
+            /// the link itself, never what it points to.
+            /// </summary>
+            private static void RemoveStaleJunctions(string temp)
+            {
+                try
+                {
+                    var cutoff = DateTime.UtcNow.AddDays(-2);
+                    foreach (var path in Directory.EnumerateDirectories(temp, Prefix + "*"))
+                    {
+                        var info = new DirectoryInfo(path);
+                        if (info.LinkTarget != null && info.CreationTimeUtc < cutoff)
+                        {
+                            RemoveLink(path);
+                        }
+                    }
+                }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+                {
+                    // Users may create entries in the system's Temp but not list it.
+                }
+            }
+
+            private static void RemoveLink(string link)
+            {
+                try
+                {
+                    // Not recursive: on a link this removes the link alone.
+                    Directory.Delete(link);
+                }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+                {
+                }
+            }
         }
 
         /// <summary>

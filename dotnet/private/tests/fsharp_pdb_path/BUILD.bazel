@@ -1,8 +1,10 @@
+load("@bazel_lib//:bzl_library.bzl", "bzl_library")
 load(
     "//dotnet:defs.bzl",
     "csharp_nunit_test",
     "fsharp_library",
 )
+load(":tests.bzl", "compiled_dll")
 
 fsharp_library(
     name = "pdbpath",
@@ -13,13 +15,37 @@ fsharp_library(
     ],
 )
 
+# The worker runs in the execution root, and the wrapper script in a sandbox
+# whose path is longer wherever Bazel has one.
+compiled_dll(
+    name = "pdbpath_worker",
+    compiler_worker = True,
+    library = ":pdbpath",
+)
+
+compiled_dll(
+    name = "pdbpath_wrapper",
+    compiler_worker = False,
+    library = ":pdbpath",
+)
+
 csharp_nunit_test(
     name = "PdbPathTest",
     srcs = ["PdbPathTest.cs"],
-    data = [":pdbpath"],
+    data = [
+        ":pdbpath_worker",
+        ":pdbpath_wrapper",
+    ],
     envs = {
-        "PDBPATH_FILES": "$(rootpaths :pdbpath)",
+        "WORKER_DLL": "$(rootpath :pdbpath_worker)",
+        "WRAPPER_DLL": "$(rootpath :pdbpath_wrapper)",
     },
     nullable = "enable",
     target_frameworks = ["net8.0"],
+)
+
+bzl_library(
+    name = "tests",
+    srcs = ["tests.bzl"],
+    visibility = ["//dotnet:__subpackages__"],
 )

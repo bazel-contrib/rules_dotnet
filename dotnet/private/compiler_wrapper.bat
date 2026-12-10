@@ -39,29 +39,29 @@ if defined args (
 
 rem fsc sizes the PE debug directory from the absolute pdb path before the
 rem pathmap applies, so the pdb path needs a root whose length does not follow
-rem the exec root. Bazel points TEMP into the output base, so the junction
-rem lives under %SystemRoot%\Temp with a fixed-length name instead.
+rem the exec root. Bazel points TEMP into the output base, so the root is a
+rem junction under %SystemRoot%\Temp with a fixed-length name instead.
 set PDB_ARG=
-set LINK_DIR=
+set ROOT=
 if not "%COMPILER_BASENAME%" == "fsc.dll" goto run
 if not defined PARAMS goto run
+rem A killed compile leaves its junction behind. Remove ours that are older
+rem than any compile takes; rmdir without /s removes only the link, never its
+rem target. Users who may not list %SystemRoot%\Temp find nothing to remove.
+forfiles /P "%SystemRoot%\Temp" /M rules_dotnet_fsc.* /D -2 /C "cmd /c if @isdir==TRUE rmdir @path" >nul 2>nul
 set TRIES=0
 :mkroot
 set /a TRIES+=1
 if !TRIES! gtr 20 (
-  echo compiler_wrapper: cannot create a directory under %SystemRoot%\Temp 1>&2
+  echo compiler_wrapper: cannot create a junction under %SystemRoot%\Temp 1>&2
   exit /b 1
 )
-rem cmd seeds RANDOM per second; the centiseconds keep same-second actions apart.
-set "N1=0000!RANDOM!"
-set "N2=0000!RANDOM!"
-set "LINK_DIR=%SystemRoot%\Temp\dx_fsc.!TIME:~-2!!N1:~-5!!N2:~-5!"
-mkdir "!LINK_DIR!" 2>nul || goto mkroot
-mklink /J "!LINK_DIR!\r" "%cd%" >nul || (
-  rmdir "!LINK_DIR!"
-  exit /b 1
-)
-set "ROOT=!LINK_DIR!\r"
+rem cmd seeds RANDOM per second; the centiseconds keep same-second actions
+rem apart. mklink fails if the name is taken, so two actions never share one.
+set "N1=000!RANDOM!"
+set "N2=000!RANDOM!"
+set "ROOT=%SystemRoot%\Temp\rules_dotnet_fsc.!TIME:~-2!!N1:~-3!!N2:~-3!"
+mklink /J "!ROOT!" "%cd%" >nul 2>nul || goto mkroot
 for /f "usebackq delims=" %%L in ("!PARAMS!") do (
   set "line=%%L"
   if "!line:~0,6!"=="--pdb:" if not "!line:~7,1!"==":" (
@@ -74,8 +74,5 @@ set PATHMAP=%PATHMAP_FLAG%:"%cd%=.,!ROOT!=."
 :run
 "%DOTNET_EXECUTABLE%" %args% !PDB_ARG! %PATHMAP%
 set EXIT_CODE=!ERRORLEVEL!
-if defined LINK_DIR (
-  rmdir "!LINK_DIR!\r"
-  rmdir "!LINK_DIR!"
-)
+if defined ROOT rmdir "!ROOT!"
 exit /b !EXIT_CODE!

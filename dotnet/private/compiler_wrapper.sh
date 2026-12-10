@@ -30,7 +30,7 @@ if [[ $(basename "$COMPILER") == "fsc.dll" ]]; then
   if [[ -d /proc/self/cwd ]]; then
     ROOT=/proc/self/cwd
   else
-    LINK_DIR=$(mktemp -d /tmp/dx_fsc.XXXXXXXX)
+    LINK_DIR=$(mktemp -d /tmp/rules_dotnet_fsc.XXXXXXXX)
     trap 'rm -f "$LINK_DIR/r"; rmdir "$LINK_DIR"' EXIT
     ln -s "$PWD" "$LINK_DIR/r"
     ROOT="$LINK_DIR/r"
