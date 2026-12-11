@@ -137,7 +137,7 @@ bzl_library(
         "//dotnet/private:common",
         "//dotnet/private/rules/ready_to_run",
         "@rules_cc//cc:action_names_bzl",
-        "@rules_cc//cc/common",
+        "@rules_cc//cc/common:cc_common",
     ],
 )
 
