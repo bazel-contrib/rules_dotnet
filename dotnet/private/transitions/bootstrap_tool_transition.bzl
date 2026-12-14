@@ -11,18 +11,18 @@ load(
     "//dotnet/private/transitions:common.bzl",
     "FRAMEWORK_COMPATABILITY_TRANSITION_OUTPUTS",
     "FRAMEWORK_FROM_CONSUMER",
+    "HOST_RID",
     "NO_READY_TO_RUN",
     "TFM_RID_TRANSITION_OUTPUTS",
-    "platform_to_rid",
     "rid_compatability_transition_outputs",
 )
 
-def _impl(_settings, attr):
+def _impl(settings, attr):
     if len(attr.target_frameworks) != 1:
         fail("{} is a tool of rules_dotnet's, so its `target_frameworks` names the one framework it builds for".format(attr.name))
 
     tfm = attr.target_frameworks[0]
-    rid = platform_to_rid()
+    rid = settings[HOST_RID]
     return dicts.add(
         {"//dotnet:target_framework": tfm, "//dotnet:rid": rid, FRAMEWORK_FROM_CONSUMER: True},
         FRAMEWORK_COMPATABILITY_TRANSITION_OUTPUTS[tfm],
@@ -32,6 +32,6 @@ def _impl(_settings, attr):
 
 bootstrap_tool_transition = transition(
     implementation = _impl,
-    inputs = [],
+    inputs = [HOST_RID],
     outputs = TFM_RID_TRANSITION_OUTPUTS,
 )

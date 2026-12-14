@@ -1,7 +1,6 @@
 "Common functionality for transitions"
 
 load("@bazel_skylib//lib:sets.bzl", "sets")
-load("@platforms//host:constraints.bzl", "HOST_CONSTRAINTS")
 load(
     "//dotnet/private:common.bzl",
     "FRAMEWORK_COMPATIBILITY",
@@ -37,15 +36,24 @@ TFM_RID_TRANSITION_OUTPUTS = ["//dotnet:target_framework", "//dotnet:rid", FRAME
                              ["//dotnet:rid_compatible_%s" % rid for rid in PORTABLE_RUNTIME_GRAPH.keys()] + \
                              NO_READY_TO_RUN.keys()
 
-def platform_to_rid():
-    """Determines the .Net runtime identifier (RID) of the host that Bazel is running on.
+# The RID of the host Bazel runs on. The host's constraints are read once, by
+# the BUILD file that declares this setting, so that the transitions take the
+# RID as an input instead of loading @platforms//host into every rule that
+# uses them.
+HOST_RID = "//dotnet/private/transitions:host_rid"
+
+def constraints_to_rid(constraints):
+    """Determines the .Net runtime identifier (RID) of a platform.
+
+    Args:
+        constraints: The constraint values of the platform, e.g. HOST_CONSTRAINTS.
 
     Returns:
-        The .Net RID of the host platform, e.g. "osx-arm64", "linux-x64" or "win-x64".
+        The .Net RID of the platform, e.g. "osx-arm64", "linux-x64" or "win-x64".
     """
     cpu_constraint = None
     os_constraint = None
-    for platform in HOST_CONSTRAINTS:
+    for platform in constraints:
         if platform.startswith("@platforms//cpu"):
             cpu_constraint = platform.split(":")[1]
         if platform.startswith("@platforms//os"):

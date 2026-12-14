@@ -1,0 +1,3 @@
+load(":host_rid_test.bzl", "host_rid_test_suite")
+
+host_rid_test_suite(name = "host_rid_test")
