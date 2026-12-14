@@ -204,10 +204,10 @@ def get_compiler_wrapper(ctx):
         ctx: The rule context.
 
     Returns:
-        The wrapper script for the target platform.
+        The wrapper script for the execution platform, where the compiler runs.
     """
 
-    return ctx.executable._compiler_wrapper_bat if targets_windows(ctx) else ctx.executable._compiler_wrapper_sh
+    return ctx.executable._compiler_wrapper
 
 def _worker_executable(worker):
     files_to_run = worker[DefaultInfo].files_to_run

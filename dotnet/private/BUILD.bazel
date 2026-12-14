@@ -29,6 +29,19 @@ exports_files(
     visibility = ["//visibility:public"],
 )
 
+# The compiler runs on the execution platform, so the script is picked there,
+# not by the target platform: a Linux target built on a Windows host needs the
+# .bat. The rules reach this through an attribute with `cfg = "exec"`, which is
+# what makes this `select` resolve against the execution platform.
+alias(
+    name = "compiler_wrapper",
+    actual = select({
+        ":windows": ":compiler_wrapper.bat",
+        "//conditions:default": ":compiler_wrapper.sh",
+    }),
+    visibility = ["//dotnet:__subpackages__"],
+)
+
 bzl_library(
     name = "common",
     srcs = ["common.bzl"],
