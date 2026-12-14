@@ -1,4 +1,4 @@
-"Tests that the compiler wrapper script follows the execution platform."
+"Tests that the scripts an assembly's actions run follow the execution platform."
 
 load("//dotnet:defs.bzl", "csharp_library")
 load(":tests.bzl", "linux_exec_windows_target_test", "windows_exec_linux_target_test")
@@ -22,18 +22,35 @@ platform(
 csharp_library(
     name = "lib",
     srcs = ["Lib.cs"],
+    content_files = ["data.txt"],
     tags = ["manual"],
     target_frameworks = ["net10.0"],
 )
 
 windows_exec_linux_target_test(
     name = "windows_exec_linux_target_test",
-    expected_wrapper = "compiler_wrapper.bat",
+    expected_script = "compiler_wrapper.bat",
+    mnemonic = "CSharpCompile",
     target_under_test = ":lib",
 )
 
 linux_exec_windows_target_test(
     name = "linux_exec_windows_target_test",
-    expected_wrapper = "compiler_wrapper.sh",
+    expected_script = "compiler_wrapper.sh",
+    mnemonic = "CSharpCompile",
+    target_under_test = ":lib",
+)
+
+windows_exec_linux_target_test(
+    name = "windows_exec_linux_target_copy_test",
+    expected_script = "lib.content.copy.bat",
+    mnemonic = "DotnetCopyFiles",
+    target_under_test = ":lib",
+)
+
+linux_exec_windows_target_test(
+    name = "linux_exec_windows_target_copy_test",
+    expected_script = "lib.content.copy.sh",
+    mnemonic = "DotnetCopyFiles",
     target_under_test = ":lib",
 )
