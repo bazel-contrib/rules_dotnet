@@ -63,8 +63,9 @@ def ready_to_run_framework(runtime_pack_info, frameworks = None):
 
     Returns:
         A struct of `runtime_identifier`, `libs`, the assemblies in the order
-        crossgen2 takes them, `files`, the same as a depset, and `key`, which
-        tells frameworks apart without comparing their assemblies.
+        crossgen2 takes them, `files`, the same as a depset, `references`, the
+        same as `_framework_references` passes them to crossgen2, and `key`,
+        which tells frameworks apart without comparing their assemblies.
     """
     key = " ".join([runtime_pack_info.runtime_identifier] + ["{}/{}".format(pack.name, pack.version) for pack in runtime_pack_info.assembly_runtime_infos])
 
@@ -77,8 +78,47 @@ def ready_to_run_framework(runtime_pack_info, frameworks = None):
         runtime_identifier = runtime_pack_info.runtime_identifier,
         libs = libs,
         files = depset(libs),
+        references = _framework_references(runtime_pack_info),
         key = key,
     )
+
+def _framework_references(runtime_pack_info):
+    """How each pack of a runtime pack is passed to crossgen2.
+
+    crossgen2 takes every reference as a pattern, and expands it by listing the
+    reference's directory. In a sandbox each entry there is a symlink to
+    resolve, so passing each of a pack's assemblies costs the square of the
+    pack's size. A pack whose assemblies are every DLL in their directory is
+    passed as `<directory>/*.dll` instead, which makes no difference to what
+    crossgen2 resolves against.
+
+    A pack missing assemblies that another pack shadows keeps passing each,
+    since outside a sandbox the pattern would match the shadowed copies, as
+    does a pack whose assemblies span directories or whose names the pattern
+    would not match on a case-sensitive file system.
+
+    Args:
+        runtime_pack_info: The DotnetRuntimePackInfo of the runtime pack.
+
+    Returns:
+        A list with a struct per pack, in the order crossgen2 takes them, of
+        `files`, the assemblies to pass, and `directory`, whether to pass the
+        directory of the one file in `files` instead.
+    """
+    references = []
+
+    # `_without_shadowed_assemblies` keeps the packs in order and only drops
+    # assemblies, so a pack with as many as it ships is complete.
+    for (pack, shipped) in zip(runtime_pack_info.assembly_runtime_infos, runtime_pack_info.all_assembly_runtime_infos):
+        libs = list(pack.libs)
+        directories = {lib.dirname: None for lib in libs}
+
+        if libs and len(libs) == len(shipped.libs) and len(directories) == 1 and all([lib.basename.endswith(".dll") for lib in libs]):
+            references.append(struct(files = libs[:1], directory = True))
+        else:
+            references.append(struct(files = libs, directory = False))
+
+    return references
 
 def _frameworks_id(frameworks):
     return ",".join(sorted(frameworks))
@@ -126,6 +166,9 @@ def _references(libs, dep_infos):
 
     return struct(files = files, depset = depset(files))
 
+def _directory_assemblies(file):
+    return file.dirname + "/*.dll"
+
 def crossgen2_args(actions, framework, references):
     """The arguments every crossgen2 invocation starts with.
 
@@ -148,7 +191,11 @@ def crossgen2_args(actions, framework, references):
     args.add("--targetos:" + target_os)
     args.add("--targetarch:" + target_arch)
     args.add("-O")
-    args.add_all(framework.libs, format_each = "-r:%s")
+    for reference in framework.references:
+        if reference.directory:
+            args.add_all(reference.files, map_each = _directory_assemblies, format_each = "-r:%s")
+        else:
+            args.add_all(reference.files, format_each = "-r:%s")
     args.add_all(references, format_each = "-r:%s")
     args.set_param_file_format("multiline")
     args.use_param_file("@%s", use_always = True)
