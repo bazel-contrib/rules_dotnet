@@ -22,7 +22,7 @@ def _compile_action(ctx, tfm, toolchain):
     resources = split_resources(ctx)
     return AssemblyAction(
         ctx.actions,
-        get_compiler_wrapper(ctx),
+        get_compiler_wrapper(ctx, toolchain),
         compiler_worker = get_fsharp_compiler_worker(ctx),
         label = ctx.label,
         debug = is_debug(ctx),

@@ -1,7 +1,13 @@
 "Tests that the scripts an assembly's actions run follow the execution platform."
 
-load("//dotnet:defs.bzl", "csharp_library")
-load(":tests.bzl", "linux_exec_windows_target_test", "windows_exec_linux_target_test")
+load("//dotnet:defs.bzl", "csharp_library", "fsharp_binary")
+load(
+    ":tests.bzl",
+    "linux_exec_windows_target_icu_test",
+    "linux_exec_windows_target_test",
+    "windows_exec_linux_target_icu_test",
+    "windows_exec_linux_target_test",
+)
 
 platform(
     name = "linux_x86_64",
@@ -27,30 +33,95 @@ csharp_library(
     target_frameworks = ["net10.0"],
 )
 
+# The F# compile, and the appsettings copy beside the content one.
+fsharp_binary(
+    name = "app",
+    srcs = ["Main.fs"],
+    appsetting_files = ["appsettings.json"],
+    content_files = ["data.txt"],
+    tags = ["manual"],
+    target_frameworks = ["net10.0"],
+)
+
+filegroup(
+    name = "fake_icu",
+    srcs = ["fake_icu/libicuuc.so.74"],
+)
+
 windows_exec_linux_target_test(
     name = "windows_exec_linux_target_test",
-    expected_script = "compiler_wrapper.bat",
+    expected_scripts = ["compiler_wrapper.bat"],
     mnemonic = "CSharpCompile",
     target_under_test = ":lib",
 )
 
 linux_exec_windows_target_test(
     name = "linux_exec_windows_target_test",
-    expected_script = "compiler_wrapper.sh",
+    expected_scripts = ["compiler_wrapper.sh"],
     mnemonic = "CSharpCompile",
     target_under_test = ":lib",
 )
 
 windows_exec_linux_target_test(
     name = "windows_exec_linux_target_copy_test",
-    expected_script = "lib.content.copy.bat",
+    expected_scripts = ["lib.content.copy.bat"],
     mnemonic = "DotnetCopyFiles",
     target_under_test = ":lib",
 )
 
 linux_exec_windows_target_test(
     name = "linux_exec_windows_target_copy_test",
-    expected_script = "lib.content.copy.sh",
+    expected_scripts = ["lib.content.copy.sh"],
     mnemonic = "DotnetCopyFiles",
+    target_under_test = ":lib",
+)
+
+windows_exec_linux_target_test(
+    name = "windows_exec_linux_target_fsharp_test",
+    expected_scripts = ["compiler_wrapper.bat"],
+    mnemonic = "FSharpCompile",
+    target_under_test = ":app",
+)
+
+linux_exec_windows_target_test(
+    name = "linux_exec_windows_target_fsharp_test",
+    expected_scripts = ["compiler_wrapper.sh"],
+    mnemonic = "FSharpCompile",
+    target_under_test = ":app",
+)
+
+windows_exec_linux_target_test(
+    name = "windows_exec_linux_target_fsharp_copy_test",
+    expected_scripts = [
+        "app.appsettings.copy.bat",
+        "app.content.copy.bat",
+    ],
+    mnemonic = "DotnetCopyFiles",
+    target_under_test = ":app",
+)
+
+linux_exec_windows_target_test(
+    name = "linux_exec_windows_target_fsharp_copy_test",
+    expected_scripts = [
+        "app.appsettings.copy.sh",
+        "app.content.copy.sh",
+    ],
+    mnemonic = "DotnetCopyFiles",
+    target_under_test = ":app",
+)
+
+# The .bat wrapper takes no `--icu=`, and Windows does not load ICU from
+# shared libraries anyway.
+windows_exec_linux_target_icu_test(
+    name = "windows_exec_linux_target_icu_test",
+    expect_icu = False,
+    mnemonic = "CSharpCompile",
+    target_under_test = ":lib",
+)
+
+linux_exec_windows_target_icu_test(
+    name = "linux_exec_windows_target_icu_test",
+    expect_icu = True,
+    mnemonic = "CSharpCompile",
     target_under_test = ":lib",
 )

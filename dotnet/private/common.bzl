@@ -197,17 +197,35 @@ def targets_windows(ctx):
 
     return ctx.target_platform_has_constraint(ctx.attr._windows_constraint[platform_common.ConstraintValueInfo])
 
-def get_compiler_wrapper(ctx):
+def executes_on_windows(toolchain):
+    """Whether the toolchain's actions run on Windows.
+
+    The toolchain is resolved for the execution platform, so its OS is where the
+    compile and the copies run, which is not the target platform when
+    cross-compiling. Every script an assembly's actions run is picked by this,
+    so that they all agree on the platform, whatever exec group they run in.
+
+    Args:
+        toolchain: The resolved .Net toolchain.
+
+    Returns:
+        True if the toolchain's tools run on Windows.
+    """
+
+    return toolchain.dotnetinfo.os == "windows"
+
+def get_compiler_wrapper(ctx, toolchain):
     """The script that invokes the compiler with an execution time pathmap.
 
     Args:
         ctx: The rule context.
+        toolchain: The resolved .Net toolchain, whose platform the compiler runs on.
 
     Returns:
         The wrapper script for the execution platform, where the compiler runs.
     """
 
-    return ctx.executable._compiler_wrapper
+    return ctx.executable._compiler_wrapper_bat if executes_on_windows(toolchain) else ctx.executable._compiler_wrapper_sh
 
 def _worker_executable(worker):
     files_to_run = worker[DefaultInfo].files_to_run

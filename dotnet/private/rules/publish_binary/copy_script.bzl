@@ -2,7 +2,7 @@
 
 load("@bazel_skylib//lib:paths.bzl", "paths")
 load("@bazel_skylib//lib:shell.bzl", "shell")
-load("//dotnet/private:common.bzl", "get_toolchain")
+load("//dotnet/private:common.bzl", "executes_on_windows", "get_toolchain")
 
 # How many sources one `cp` takes, to stay clear of the execve argument limit.
 _COPY_BATCH = 128
@@ -111,8 +111,8 @@ def run_copy_script(ctx, copies, suffix, mnemonic, progress_message, directory =
     """
 
     # The script runs where the build runs, which is not the publish's target
-    # platform when cross-compiling; the toolchain is resolved for the former.
-    is_windows = get_toolchain(ctx).dotnetinfo.os == "windows"
+    # platform when cross-compiling.
+    is_windows = executes_on_windows(get_toolchain(ctx))
 
     if directory:
         # Created even when nothing lands in it: a remote worker does not

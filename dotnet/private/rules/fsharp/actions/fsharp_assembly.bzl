@@ -11,6 +11,7 @@ load(
     "collect_compile_info",
     "copy_appsettings_to_dir",
     "copy_content_to_dir",
+    "executes_on_windows",
     "format_ref_arg",
     "framework_preprocessor_symbols",
     "fsharp_checks_nullness",
@@ -255,8 +256,8 @@ def AssemblyAction(
     out_xml = actions.declare_file("%s/%s.xml" % (out_dir, assembly_name)) if generate_documentation_file else None
 
     # The copies run where the build runs, which is not the target platform when
-    # cross-compiling; the toolchain is resolved for the former.
-    copies_on_windows = toolchain.dotnetinfo.os == "windows"
+    # cross-compiling.
+    copies_on_windows = executes_on_windows(toolchain)
     out_appsetting_files = copy_appsettings_to_dir(target_name, actions, copies_on_windows, appsetting_files, out_dir)
     out_content_files = copy_content_to_dir(target_name, actions, copies_on_windows, content_file_mappings, out_dir)
 

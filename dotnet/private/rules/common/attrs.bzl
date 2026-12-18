@@ -207,10 +207,15 @@ COMMON_ATTRS = {
         default = "//dotnet:target_framework",
     ),
     "_windows_constraint": attr.label(default = "@platforms//os:windows"),
-    # Picked by the execution platform, where the compiler runs, rather than the
-    # target platform. See the `compiler_wrapper` alias.
-    "_compiler_wrapper": attr.label(
-        default = "//dotnet/private:compiler_wrapper",
+    # `get_compiler_wrapper` picks one by the OS the toolchain runs on.
+    "_compiler_wrapper_sh": attr.label(
+        default = "//dotnet/private:compiler_wrapper.sh",
+        executable = True,
+        cfg = "exec",
+        allow_single_file = True,
+    ),
+    "_compiler_wrapper_bat": attr.label(
+        default = "//dotnet/private:compiler_wrapper.bat",
         executable = True,
         cfg = "exec",
         allow_single_file = True,
