@@ -6,6 +6,7 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Reflection.Metadata;
 using System.Reflection.PortableExecutable;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -300,6 +301,114 @@ public class CompilerWorkersTest
         }
     }
 
+    [Test]
+    public void AnFSharpReferenceAssemblyDoesNotChangeWithACommentOrABlankLine()
+    {
+        // Arrange
+        var root = CreateExecutionRoot("execroot", LibrarySources);
+        using var worker = StartFSharpWorker(root);
+        AssertCompiles(worker.Send(FSharpLibraryArguments("Lib", LibraryFiles, optimize: false), ResponseTimeout));
+        var assembly = ReadOutput(root, "out/Lib.dll");
+        var reference = ReadOutput(root, "out/ref/Lib.dll");
+
+        // Act
+        File.WriteAllText(
+            Path.Combine(root, "lib/Types.fs"),
+            "// A comment\n\n" + LibrarySources["lib/Types.fs"].Replace("type Counter", "\n// Another\n\ntype Counter"));
+        AssertCompiles(worker.Send(FSharpLibraryArguments("Lib", LibraryFiles, optimize: false), ResponseTimeout));
+
+        // Assert: the assembly moved, its reference assembly did not.
+        Assert.That(ReadOutput(root, "out/Lib.dll"), Is.Not.EqualTo(assembly));
+        Assert.That(ReadOutput(root, "out/ref/Lib.dll"), Is.EqualTo(reference));
+    }
+
+    [Test]
+    public void AnFSharpReferenceAssemblyChangesWithThePublicApi()
+    {
+        // Arrange
+        var root = CreateExecutionRoot("execroot", LibrarySources);
+        using var worker = StartFSharpWorker(root);
+        AssertCompiles(worker.Send(FSharpLibraryArguments("Lib", LibraryFiles, optimize: false), ResponseTimeout));
+        var reference = ReadOutput(root, "out/ref/Lib.dll");
+
+        // Act
+        File.AppendAllText(Path.Combine(root, "lib/Types.fs"), "\nmodule Added =\n    let added x = x + 1\n");
+        AssertCompiles(worker.Send(FSharpLibraryArguments("Lib", LibraryFiles, optimize: false), ResponseTimeout));
+
+        // Assert
+        Assert.That(ReadOutput(root, "out/ref/Lib.dll"), Is.Not.EqualTo(reference));
+    }
+
+    [Test]
+    public void AnFSharpReferenceAssemblyKeepsTheLinesOfTheStepsOfAnInlineFunction()
+    {
+        // Arrange: a debug build names the steps of a pipeline in an inline
+        // function after their lines, and the assemblies that inline it
+        // inherit those names.
+        var root = CreateExecutionRoot("execroot", LibrarySources);
+        using var worker = StartFSharpWorker(root);
+        AssertCompiles(worker.Send(FSharpLibraryArguments("Lib", LibraryFiles, optimize: false), ResponseTimeout));
+        var reference = ReadOutput(root, "out/ref/Lib.dll");
+
+        // Act
+        File.WriteAllText(Path.Combine(root, "lib/Inline.fs"), LibrarySources["lib/Inline.fs"].Replace("let inline evens", "\nlet inline evens"));
+        AssertCompiles(worker.Send(FSharpLibraryArguments("Lib", LibraryFiles, optimize: false), ResponseTimeout));
+
+        // Assert
+        Assert.That(ReadOutput(root, "out/ref/Lib.dll"), Is.Not.EqualTo(reference));
+    }
+
+    [Test]
+    public void AnFSharpDependantCompilesAgainstTheReferenceAssemblyAsAgainstTheLibrary([Values] bool optimize)
+    {
+        // Arrange
+        var root = CreateExecutionRoot("execroot", LibrarySources);
+        using var worker = StartFSharpWorker(root);
+        AssertCompiles(worker.Send(FSharpLibraryArguments("Lib", LibraryFiles, optimize), ResponseTimeout));
+        Directory.CreateDirectory(Path.Combine(root, "app"));
+
+        foreach (var (dependant, source) in DependantSources)
+        {
+            File.WriteAllText(Path.Combine(root, source), DependantSource(dependant));
+
+            // Act
+            AssertCompiles(worker.Send(FSharpLibraryArguments(dependant, new[] { source }, optimize, "out/Lib.dll"), ResponseTimeout));
+            var againstTheLibrary = (ReadOutput(root, $"out/{dependant}.dll"), ReadOutput(root, $"out/{dependant}.pdb"));
+            AssertCompiles(worker.Send(FSharpLibraryArguments(dependant, new[] { source }, optimize, "out/ref/Lib.dll"), ResponseTimeout));
+
+            // Assert
+            Assert.That(ReadOutput(root, $"out/{dependant}.dll"), Is.EqualTo(againstTheLibrary.Item1), dependant);
+            Assert.That(ReadOutput(root, $"out/{dependant}.pdb"), Is.EqualTo(againstTheLibrary.Item2), dependant);
+        }
+    }
+
+    [Test]
+    public void AnFSharpReferenceAssemblyWhoseDataDoesNotRoundTripIsTheCompilersOwn()
+    {
+        // Arrange: the compiler does not write the signature data of a derived
+        // unit of measure back as it read it.
+        var sources = new Dictionary<string, string>
+        {
+            ["lib/Units.fs"] = "module Units\n[<Measure>] type m\n[<Measure>] type s\nlet speed (d: float<m>) (t: float<s>) = d / t\n",
+        };
+        var root = CreateExecutionRoot("execroot", sources);
+        using var worker = StartFSharpWorker(root);
+        AssertCompiles(worker.Send(FSharpLibraryArguments("Units", sources.Keys, optimize: false), ResponseTimeout));
+        var reference = ReadOutput(root, "out/ref/Units.dll");
+
+        // Act
+        File.WriteAllText(Path.Combine(root, "lib/Units.fs"), "// A comment\n" + sources["lib/Units.fs"]);
+        AssertCompiles(worker.Send(FSharpLibraryArguments("Units", sources.Keys, optimize: false), ResponseTimeout));
+        var log = worker.Stop();
+
+        // Assert: still a reference assembly, with its positions, and said so.
+        Assert.That(ReadOutput(root, "out/ref/Units.dll"), Is.Not.EqualTo(reference));
+        Assert.That(IsReferenceAssembly(ReadOutput(root, "out/ref/Units.dll")), Is.True);
+        Assert.That(log, Does.Contain("out/ref/Units.dll keeps its source positions"));
+    }
+
+    private static readonly string[] LibraryFiles = { "lib/Types.fs", "lib/Inline.fs" };
+
     /// <summary>
     /// What makes fsc's output depend on its path or its history: a quotation, an
     /// incomplete match, and, in an optimized build, an active pattern small
@@ -317,6 +426,59 @@ public class CompilerWorkersTest
             "let (|Even|Odd|) n = if n % 2 = 0 then Even else Odd\n" +
             "let describe n = match n with Even -> \"even\" | Odd -> \"odd\"\n" +
             "type FromB() = member _.Value = 2\n",
+    };
+
+    private static readonly Dictionary<string, string> LibrarySources = new()
+    {
+        ["lib/Types.fs"] =
+            "namespace Lib\n" +
+            "type Shape =\n" +
+            "    | Circle of radius: float\n" +
+            "    | Rect of w: float * h: float\n" +
+            "type Person = { Name: string; Age: int }\n" +
+            "type Counter(start: int) =\n" +
+            "    let mutable n = start\n" +
+            "    member _.Next() =\n" +
+            "        n <- n + 1\n" +
+            "        n\n" +
+            "module Shape =\n" +
+            "    let area s =\n" +
+            "        match s with\n" +
+            "        | Circle r -> System.Math.PI * r * r\n" +
+            "        | Rect(w, h) -> w * h\n" +
+            "    let words (s: string) = s.Split ' ' |> Array.map (fun w -> w.Trim()) |> List.ofArray\n" +
+            "    let squares n = seq { for i in 1 .. n do yield i * i }\n" +
+            "    let addOne x = x + 1\n",
+        ["lib/Inline.fs"] =
+            "module Lib.Inline\n" +
+            "let inline twice f x = f (f x)\n" +
+            "let inline sumBy (f: 'a -> ^b) (xs: 'a list) : ^b = xs |> List.map f |> List.fold (+) LanguagePrimitives.GenericZero\n" +
+            "let inline evens (xs: int list) =\n" +
+            "    xs\n" +
+            "    |> List.map (fun x -> x * 2)\n" +
+            "    |> List.filter (fun x -> x > 2)\n",
+    };
+
+    private static readonly (string Name, string Source)[] DependantSources =
+    {
+        ("UsesTypes", "app/UsesTypes.fs"),
+        ("UsesInline", "app/UsesInline.fs"),
+    };
+
+    private static string DependantSource(string name) => name switch
+    {
+        "UsesTypes" =>
+            "module UsesTypes\n" +
+            "open Lib\n" +
+            "let run () =\n" +
+            "    let c = Counter 3\n" +
+            "    { Name = \"x\"; Age = c.Next() }, Shape.area (Rect(2.0, 3.0)), Shape.words \"a b\", Shape.squares 3, Shape.addOne 41\n",
+        _ =>
+            "module UsesInline\n" +
+            "open Lib.Inline\n" +
+            "let a = twice (fun x -> x + 1) 5\n" +
+            "let b = sumBy (fun (s: string) -> s.Length) [\"ab\"; \"cde\"]\n" +
+            "let c = evens [1; 2; 3]\n",
     };
 
     /// <summary>A directory standing in for an execution root, with <paramref name="sources"/> in it.</summary>
@@ -394,6 +556,18 @@ public class CompilerWorkersTest
 
     private static byte[] ReadOutput(string executionRoot, string path) =>
         File.ReadAllBytes(Path.Combine(executionRoot, path));
+
+    private static bool IsReferenceAssembly(byte[] assembly)
+    {
+        using var pe = new PEReader(new MemoryStream(assembly));
+        var metadata = pe.GetMetadataReader();
+        return metadata.CustomAttributes
+            .Select(handle => metadata.GetCustomAttribute(handle).Constructor)
+            .Where(constructor => constructor.Kind == HandleKind.MemberReference)
+            .Select(constructor => metadata.GetMemberReference((MemberReferenceHandle)constructor).Parent)
+            .Where(parent => parent.Kind == HandleKind.TypeReference)
+            .Any(parent => metadata.GetString(metadata.GetTypeReference((TypeReferenceHandle)parent).Name) == "ReferenceAssemblyAttribute");
+    }
 
     /// <summary>
     /// A P/Invoke parameter with a custom marshaller, which the F# compiler only
@@ -594,6 +768,7 @@ public class CompilerWorkersTest
         private readonly Task<string> _standardError;
         private readonly List<byte> _pending = new();
         private int _requestId;
+        private bool _disposed;
 
         private WorkerProcess(Process process, WorkerEncoding encoding)
         {
@@ -675,8 +850,21 @@ public class CompilerWorkersTest
             return $"it exited with {_process.ExitCode}: {_standardError.Result}";
         }
 
+        /// <summary>Ends the worker the way Bazel does, and returns everything it logged.</summary>
+        public string Stop()
+        {
+            Dispose();
+            return _standardError.Result;
+        }
+
         public void Dispose()
         {
+            if (_disposed)
+            {
+                return;
+            }
+
+            _disposed = true;
             _process.StandardInput.Close();
             if (!_process.WaitForExit(TimeSpan.FromSeconds(30)))
             {

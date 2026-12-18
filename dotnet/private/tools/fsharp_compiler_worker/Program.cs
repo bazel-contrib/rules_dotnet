@@ -5,6 +5,7 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Reflection;
 using System.Reflection.Metadata;
 using System.Reflection.PortableExecutable;
@@ -431,6 +432,9 @@ namespace FSharpCompilerWorker
             private readonly ConcurrentDictionary<string, int> _fileNumbers;
             private readonly FieldInfo _uniqueCount;
             private readonly long _firstUnique;
+            private readonly ReferenceNormalizer? _normalizer;
+            private readonly string? _normalizerUnavailable;
+            private bool _saidNormalizerIsUnavailable;
 
             private InProcessCompiler(
                 MethodInfo compile,
@@ -445,7 +449,9 @@ namespace FSharpCompilerWorker
                 object reduceMemory,
                 object copyFSharpCore,
                 ConcurrentDictionary<string, int> fileNumbers,
-                FieldInfo uniqueCount)
+                FieldInfo uniqueCount,
+                ReferenceNormalizer? normalizer,
+                string? normalizerUnavailable)
             {
                 _compile = compile;
                 _stopProcessing = stopProcessing;
@@ -461,6 +467,8 @@ namespace FSharpCompilerWorker
                 _fileNumbers = fileNumbers;
                 _uniqueCount = uniqueCount;
                 _firstUnique = (long)uniqueCount.GetValue(null)!;
+                _normalizer = normalizer;
+                _normalizerUnavailable = normalizerUnavailable;
             }
 
             public static InProcessCompiler? TryCreate(string compilerPath)
@@ -528,6 +536,8 @@ namespace FSharpCompilerWorker
                         return null;
                     }
 
+                    var normalizer = ReferenceNormalizer.TryCreate(service, parameters[8].ParameterType, out var normalizerUnavailable);
+
                     return new InProcessCompiler(
                         compile,
                         stopProcessing,
@@ -541,7 +551,9 @@ namespace FSharpCompilerWorker
                         reduceMemory,
                         copyFSharpCore,
                         fileNumbers,
-                        uniqueCount);
+                        uniqueCount,
+                        normalizer,
+                        normalizerUnavailable);
                 }
                 catch (Exception)
                 {
@@ -711,9 +723,16 @@ namespace FSharpCompilerWorker
                         _copyFSharpCore,
                         Activator.CreateInstance(_exiterType, nonPublic: true),
                         Activator.CreateInstance(_loggerProviderType, nonPublic: true),
-                        null,
+                        _normalizer?.Unavailable == null ? _normalizer?.Capture : null,
                         null,
                     });
+
+                    var output = arguments.Contains("--refonly") ? "--out:" : "--refout:";
+                    var reference = arguments.LastOrDefault(a => a.StartsWith(output, StringComparison.Ordinal));
+                    if (reference != null)
+                    {
+                        NormalizeReference(reference[output.Length..]);
+                    }
 
                     return 0;
                 }
@@ -721,6 +740,32 @@ namespace FSharpCompilerWorker
                 {
                     // The diagnostics are already in the captured output.
                     return 1;
+                }
+                finally
+                {
+                    _normalizer?.Forget();
+                }
+            }
+
+            /// <summary>
+            /// Leaves the source positions out of the reference assembly at
+            /// <paramref name="path"/>, or says once, in the output of the compile
+            /// that asked for one, that this compiler is not understood.
+            /// </summary>
+            private void NormalizeReference(string path)
+            {
+                if (_normalizer?.Unavailable == null)
+                {
+                    _normalizer?.Normalize(path);
+                }
+
+                if ((_normalizer?.Unavailable ?? _normalizerUnavailable) is { } reason && !_saidNormalizerIsUnavailable)
+                {
+                    _saidNormalizerIsUnavailable = true;
+                    Console.Error.WriteLine(
+                        "note: rules_dotnet's F# compiler worker does not understand this F# compiler's reference " +
+                        $"assembly data ({reason}), so reference assemblies keep their source positions and every " +
+                        "edit to a library recompiles its dependants. The worker's log has the details.");
                 }
             }
 
