@@ -271,6 +271,130 @@ public class CompilerWorkersTest
         Assert.That(output, Does.Contain("error FS0980"));
     }
 
+    [Test]
+    public void AnFSharpCompileDoesNotDependOnWhereOrAfterWhatTheWorkerRan([Values] bool optimize)
+    {
+        // Arrange: two execution roots at paths of different lengths. In the
+        // second, the worker has first compiled the same files in the other
+        // order, and so already numbered them.
+        var fresh = CreateExecutionRoot("execroot", DeterminismSources);
+        var used = CreateExecutionRoot("another-execution-root", DeterminismSources);
+        var sources = new[] { "lib/A.fs", "lib/B.fs" };
+
+        // Act
+        using (var worker = StartFSharpWorker(fresh))
+        {
+            AssertCompiles(worker.Send(FSharpLibraryArguments("Lib", sources, optimize), ResponseTimeout));
+        }
+
+        using (var worker = StartFSharpWorker(used))
+        {
+            AssertCompiles(worker.Send(FSharpLibraryArguments("Reversed", sources.Reverse(), optimize), ResponseTimeout));
+            AssertCompiles(worker.Send(FSharpLibraryArguments("Lib", sources, optimize), ResponseTimeout));
+        }
+
+        // Assert
+        foreach (var output in new[] { "out/Lib.dll", "out/Lib.pdb", "out/ref/Lib.dll" })
+        {
+            Assert.That(ReadOutput(used, output), Is.EqualTo(ReadOutput(fresh, output)), output);
+        }
+    }
+
+    /// <summary>
+    /// What makes fsc's output depend on its path or its history: a quotation, an
+    /// incomplete match, and, in an optimized build, an active pattern small
+    /// enough to inline. Two files, so that their order shows.
+    /// </summary>
+    private static readonly Dictionary<string, string> DeterminismSources = new()
+    {
+        ["lib/A.fs"] =
+            "module A\n" +
+            "let quoted = <@ fun (x: int) -> x + 1 @>\n" +
+            "let first (xs: int list) = match xs with x :: _ -> x\n" +
+            "type FromA() = member _.Value = 1\n",
+        ["lib/B.fs"] =
+            "module B\n" +
+            "let (|Even|Odd|) n = if n % 2 = 0 then Even else Odd\n" +
+            "let describe n = match n with Even -> \"even\" | Odd -> \"odd\"\n" +
+            "type FromB() = member _.Value = 2\n",
+    };
+
+    /// <summary>A directory standing in for an execution root, with <paramref name="sources"/> in it.</summary>
+    private string CreateExecutionRoot(string name, IReadOnlyDictionary<string, string> sources)
+    {
+        var root = Directory.CreateDirectory(Path.Combine(_directory, name)).FullName;
+        foreach (var (path, contents) in sources)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(Path.Combine(root, path))!);
+            File.WriteAllText(Path.Combine(root, path), contents);
+        }
+
+        Directory.CreateDirectory(Path.Combine(root, "out", "ref"));
+        return root;
+    }
+
+    private WorkerProcess StartFSharpWorker(string executionRoot) =>
+        WorkerProcess.Start(
+            _dotnet,
+            new[] { _fsharpWorker, _dotnet, _fsc, "--persistent_worker" },
+            executionRoot,
+            new Dictionary<string, string?>(),
+            WorkerEncoding.Json);
+
+    /// <summary>
+    /// The arguments rules_dotnet gives fsc for a library, with every path of
+    /// its own relative to the execution root, as Bazel names them.
+    /// </summary>
+    private List<string> FSharpLibraryArguments(string name, IEnumerable<string> sources, bool optimize, params string[] references)
+    {
+        var arguments = new List<string>
+        {
+            "--noframework",
+            "--utf8output",
+            "--deterministic+",
+            "--nocopyfsharpcore",
+            "--simpleresolution",
+            "--targetprofile:netcore",
+            "--nologo",
+            "--target:library",
+        };
+        // fsc optimizes files in parallel by default, and names some values from
+        // a counter they share, in whatever order they get to it.
+        arguments.AddRange(optimize
+            ? new[] { "--debug-", "--optimize+", "--parallelcompilation-" }
+            : new[] { "--debug+", "--optimize-", "--tailcalls-" });
+        arguments.Add("--debug:portable");
+        arguments.Add($"--out:out/{name}.dll");
+        arguments.Add($"--pdb:out/{name}.pdb");
+        arguments.Add($"--refout:out/ref/{name}.dll");
+        arguments.AddRange(references.Select(reference => "-r:" + reference));
+        arguments.Add("-r:" + Path.Combine(Path.GetDirectoryName(Path.GetFullPath(_fsc))!, "FSharp.Core.dll"));
+        arguments.AddRange(FrameworkReferences.Select(assembly => "-r:" + Path.Combine(_sharedFramework, assembly + ".dll")));
+        arguments.AddRange(sources);
+        return arguments;
+    }
+
+    /// <summary>What the libraries here use of the framework, which is far quicker to load than all of it.</summary>
+    private static readonly string[] FrameworkReferences =
+    {
+        "System.Private.CoreLib",
+        "System.Runtime",
+        "netstandard",
+        "System.Collections",
+        "System.Linq",
+        "System.Linq.Expressions",
+        "System.Threading",
+        "System.Threading.Tasks",
+        "System.Console",
+        "System.Runtime.Numerics",
+    };
+
+    private static void AssertCompiles((int ExitCode, string Output) response) =>
+        Assert.That(response.ExitCode, Is.EqualTo(0), response.Output);
+
+    private static byte[] ReadOutput(string executionRoot, string path) =>
+        File.ReadAllBytes(Path.Combine(executionRoot, path));
+
     /// <summary>
     /// A P/Invoke parameter with a custom marshaller, which the F# compiler only
     /// rejects while generating IL, by raising <c>ReportedError</c>.

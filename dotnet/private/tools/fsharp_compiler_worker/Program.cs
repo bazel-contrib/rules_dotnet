@@ -1,6 +1,7 @@
 #nullable enable
 
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
@@ -59,10 +60,18 @@ namespace FSharpCompilerWorker
                 // -- another version, or the same version reached through a second
                 // dependency group -- could therefore never load. The references
                 // say which designers a compile brings before it runs, so one that
-                // would collide is handed to a process of its own instead.
-                if (inProcess == null || !TryClaimDesigners(arguments))
+                // would collide is handed to a process of its own instead: this
+                // program again, so that where a compile runs does not show in its
+                // output.
+                if (inProcess == null)
                 {
                     return Worker.RunCompiler(dotnet, compiler, Array.Empty<string>(), arguments, "--pathmap:", output);
+                }
+
+                if (!TryClaimDesigners(arguments))
+                {
+                    var worker = typeof(Program).Assembly.Location;
+                    return Worker.RunCompiler(dotnet, worker, new[] { dotnet, compiler }, arguments, "--pathmap:", output);
                 }
 
                 return CompileInProcess(inProcess, arguments, output);
@@ -241,7 +250,7 @@ namespace FSharpCompilerWorker
                 // which is UTF-8 in both its JSON and its protobuf encoding.
                 if (!IsUtf8Output(argument))
                 {
-                    args.Add(argument);
+                    args.Add(ExecutionRootFileSystem.Anchor(argument));
                 }
             }
 
@@ -290,6 +299,107 @@ namespace FSharpCompilerWorker
         }
 
         /// <summary>
+        /// The compiler's file system, in which a path that starts with <c>./</c>
+        /// is absolute already.
+        /// </summary>
+        /// <remarks>
+        /// fsc makes the paths it is given absolute, and <c>--pathmap</c> undoes
+        /// that for only some of what it writes. A quotation and the exception of
+        /// an incomplete match record the file as it is, and the room for the path
+        /// of the PDB is sized before mapping, so the same inputs give another
+        /// assembly in another execution root. These paths stay relative to it
+        /// instead, spelled the way the pathmap spells the rest.
+        ///
+        /// Both are fsc bugs. dotnet/fsharp#20509 sizes the PDB path after
+        /// mapping, from FSharp.Compiler.Service 11.0.200 on; the compilers of SDK
+        /// 10.0.4xx and 11.0.100 lack it. Quotations and incomplete matches still
+        /// record the path as given, with or without it.
+        /// </remarks>
+        public class ExecutionRootFileSystem : DispatchProxy
+        {
+            private const string Root = "./";
+            private const string SymbolsOption = "--pdb:";
+            private const string IsPathRooted = "IsPathRootedShim";
+            private const string NormalizePath = "NormalizePathShim";
+            private const string GetFullPath = "GetFullPathShim";
+
+            private object? _fileSystem;
+
+            /// <summary>
+            /// Puts itself in front of the file system the compiler in
+            /// <paramref name="service"/> uses, and reports whether it could.
+            /// </summary>
+            public static bool TryInstall(Assembly service)
+            {
+                var property = service
+                    .GetType("FSharp.Compiler.IO.FileSystemAutoOpens", throwOnError: false)
+                    ?.GetProperty("FileSystem", BindingFlags.Public | BindingFlags.Static);
+
+                if (property == null || !property.CanWrite || !property.PropertyType.IsInterface ||
+                    property.GetValue(null) is not { } fileSystem)
+                {
+                    return false;
+                }
+
+                foreach (var name in new[] { IsPathRooted, NormalizePath, GetFullPath })
+                {
+                    if (property.PropertyType.GetMethod(name, new[] { typeof(string) }) == null)
+                    {
+                        return false;
+                    }
+                }
+
+                var proxy = Create(property.PropertyType, typeof(ExecutionRootFileSystem));
+                ((ExecutionRootFileSystem)proxy)._fileSystem = fileSystem;
+                property.SetValue(null, proxy);
+                return true;
+            }
+
+            /// <summary>
+            /// <paramref name="argument"/> with the path of a source file or of the
+            /// PDB starting with <c>./</c>, if it is relative.
+            /// </summary>
+            public static string Anchor(string argument)
+            {
+                if (argument.StartsWith(SymbolsOption, StringComparison.Ordinal))
+                {
+                    return SymbolsOption + AnchorPath(argument[SymbolsOption.Length..]);
+                }
+
+                return argument.StartsWith('-') || argument.StartsWith('@') ? argument : AnchorPath(argument);
+            }
+
+            // An option that starts with a slash counts as a rooted path.
+            private static string AnchorPath(string path) =>
+                path.Length == 0 || Path.IsPathRooted(path) || IsAnchored(path) ? path : Root + path;
+
+            private static bool IsAnchored(string path) => path.StartsWith(Root, StringComparison.Ordinal);
+
+            protected override object? Invoke(MethodInfo? method, object?[]? arguments)
+            {
+                if (arguments is [string path] && IsAnchored(path))
+                {
+                    switch (method!.Name)
+                    {
+                        case IsPathRooted:
+                            return true;
+
+                        // Diagnostics take the full path of a source file from
+                        // GetFullPath, so only the PDB keeps its own there. Only a
+                        // compiler without dotnet/fsharp#20509 needs that.
+                        case NormalizePath:
+                        case GetFullPath when path.EndsWith(".pdb", StringComparison.OrdinalIgnoreCase):
+                            return path;
+                    }
+                }
+
+                // The compiler tells a missing file by its exception, which must not
+                // arrive wrapped.
+                return method!.Invoke(_fileSystem, BindingFlags.DoNotWrapExceptions, binder: null, arguments, culture: null);
+            }
+        }
+
+        /// <summary>
         /// The F# compiler, loaded into this process.
         ///
         /// It is driven through <c>Driver.CompileFromCommandLineArguments</c>
@@ -318,6 +428,9 @@ namespace FSharpCompilerWorker
             private readonly object _referenceResolver;
             private readonly object _reduceMemory;
             private readonly object _copyFSharpCore;
+            private readonly ConcurrentDictionary<string, int> _fileNumbers;
+            private readonly FieldInfo _uniqueCount;
+            private readonly long _firstUnique;
 
             private InProcessCompiler(
                 MethodInfo compile,
@@ -330,7 +443,9 @@ namespace FSharpCompilerWorker
                 Type loggerProviderType,
                 object referenceResolver,
                 object reduceMemory,
-                object copyFSharpCore)
+                object copyFSharpCore,
+                ConcurrentDictionary<string, int> fileNumbers,
+                FieldInfo uniqueCount)
             {
                 _compile = compile;
                 _stopProcessing = stopProcessing;
@@ -343,6 +458,9 @@ namespace FSharpCompilerWorker
                 _referenceResolver = referenceResolver;
                 _reduceMemory = reduceMemory;
                 _copyFSharpCore = copyFSharpCore;
+                _fileNumbers = fileNumbers;
+                _uniqueCount = uniqueCount;
+                _firstUnique = (long)uniqueCount.GetValue(null)!;
             }
 
             public static InProcessCompiler? TryCreate(string compilerPath)
@@ -396,9 +514,16 @@ namespace FSharpCompilerWorker
                     var reduceMemory = ReadStatic(service, parameters[4].ParameterType, "Yes");
                     var copyFSharpCore = ReadStatic(service, parameters[5].ParameterType, "No");
 
+                    var fileTable = ReadStatic(service, "FSharp.Compiler.Text.FileIndexModule", "fileIndexTable");
+                    var fileNumbers = fileTable?.GetType()
+                        .GetField("fileToIndexTable", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance)
+                        ?.GetValue(fileTable) as ConcurrentDictionary<string, int>;
+                    var uniqueCount = FindUniqueCount(service);
+
                     if (stopProcessing == null || reportedError == null || wrappedError == null ||
                         wrappedErrorCause == null || exiter == null || loggerProvider == null ||
-                        resolver == null || reduceMemory == null || copyFSharpCore == null)
+                        resolver == null || reduceMemory == null || copyFSharpCore == null ||
+                        fileNumbers == null || uniqueCount == null || !ExecutionRootFileSystem.TryInstall(service))
                     {
                         return null;
                     }
@@ -414,7 +539,9 @@ namespace FSharpCompilerWorker
                         loggerProvider,
                         resolver,
                         reduceMemory,
-                        copyFSharpCore);
+                        copyFSharpCore,
+                        fileNumbers,
+                        uniqueCount);
                 }
                 catch (Exception)
                 {
@@ -499,6 +626,48 @@ namespace FSharpCompilerWorker
                 return null;
             }
 
+            /// <summary>
+            /// The counter behind <c>CompilerGlobalState.newUnique</c>, or null
+            /// when this compiler keeps it somewhere else.
+            /// </summary>
+            /// <remarks>
+            /// The compiler makes up some names from it, such as the
+            /// <c>activePatternResult</c> values an optimized build keeps in the
+            /// optimization data to inline. It counts for as long as the process
+            /// lives, so a running worker would name them after however many
+            /// compiles it had served before. fsc assumes a process per compile.
+            ///
+            /// Resetting it does not make optimized builds deterministic on its
+            /// own: fsc's parallel compilation, on by default in SDK 11.0.100,
+            /// takes these numbers on several threads in whatever order they get
+            /// there, so a warm worker and a new process can still name them
+            /// differently. Only <c>--parallelcompilation-</c> avoids that.
+            /// </remarks>
+            private static FieldInfo? FindUniqueCount(Assembly service)
+            {
+                // `let mutable uniqueCount = 0L` at the top level of
+                // CompilerGlobalState.fs, named after its line.
+                var fields = service
+                    .GetType("<StartupCode$FSharp-Compiler-Service>.$FSharp.Compiler.CompilerGlobalState", throwOnError: false)
+                    ?.GetFields(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static);
+
+                FieldInfo? found = null;
+                foreach (var field in fields ?? Array.Empty<FieldInfo>())
+                {
+                    if (field.Name.StartsWith("uniqueCount@", StringComparison.Ordinal))
+                    {
+                        if (found != null || field.FieldType != typeof(long) || field.IsInitOnly || field.IsLiteral)
+                        {
+                            return null;
+                        }
+
+                        found = field;
+                    }
+                }
+
+                return found;
+            }
+
             private static object? ReadStatic(Assembly assembly, string typeName, string member) =>
                 ReadStatic(assembly, assembly.GetType(typeName, throwOnError: false), member);
 
@@ -508,6 +677,21 @@ namespace FSharpCompilerWorker
 
             public int Run(string[] arguments)
             {
+                // The compiler numbers files in the order it first meets their
+                // names, for as long as the process lives, and writes types out in
+                // that order. It may have met a source before: in another compile of
+                // it, or in the signature data of a reference. Forget those, so that
+                // the sources are numbered as they would be in a new process. The
+                // table is global to the compiler, which assumes a process per
+                // compile.
+                foreach (var argument in arguments)
+                {
+                    _fileNumbers.TryRemove(argument, out _);
+                }
+
+                // Every compile makes up its names from where the first one began.
+                _uniqueCount.SetValue(null, _firstUnique);
+
                 // (ctok, argv, legacyReferenceResolver, bannerAlreadyPrinted,
                 //  reduceMemoryUsage, defaultCopyFSharpCore, exiter, loggerProvider,
                 //  tcImportsCapture, dynamicAssemblyCreator).
