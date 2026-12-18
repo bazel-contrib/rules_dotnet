@@ -17,6 +17,7 @@ load(
     "ALL_SHARED_FRAMEWORKS",
     "FRAMEWORK_COMPATABILITY_TRANSITION_OUTPUTS",
     "FRAMEWORK_FROM_CONSUMER",
+    "HOST_RID",
     "NATIVE_COMPILER",
     "NO_READY_TO_RUN",
     "PUBLISHED",
@@ -24,7 +25,7 @@ load(
     "READY_TO_RUN_SHARED_FRAMEWORKS",
     "TFM_RID_TRANSITION_OUTPUTS",
     "TRIMMED",
-    "platform_to_rid",
+    "host_rid",
     "rid_compatability_transition_outputs",
 )
 
@@ -98,7 +99,7 @@ def _impl(settings, attr):
             runtime_identifier = netframework_runtime_identifier(runtime_identifier)
     elif runtime_identifier == "base":
         # Nothing above this target picked one.
-        runtime_identifier = platform_to_rid()
+        runtime_identifier = host_rid(settings)
 
         # .NET Framework only runs on Windows, whatever platform builds it.
         if is_netframework(transitioned_tfm):
@@ -113,7 +114,7 @@ def _impl(settings, attr):
 
 tfm_transition = transition(
     implementation = _impl,
-    inputs = ["//dotnet:target_framework", "//dotnet:rid", FRAMEWORK_FROM_CONSUMER] + NO_READY_TO_RUN.keys(),
+    inputs = ["//dotnet:target_framework", "//dotnet:rid", FRAMEWORK_FROM_CONSUMER, HOST_RID] + NO_READY_TO_RUN.keys(),
     outputs = TFM_RID_TRANSITION_OUTPUTS,
 )
 
@@ -157,6 +158,6 @@ def _publish_binary_impl(settings, attr):
 # `native_tools`, the native compiler for the binary's framework.
 publish_binary_transition = transition(
     implementation = _publish_binary_impl,
-    inputs = ["//dotnet:target_framework", "//dotnet:rid", FRAMEWORK_FROM_CONSUMER] + NO_READY_TO_RUN.keys(),
+    inputs = ["//dotnet:target_framework", "//dotnet:rid", FRAMEWORK_FROM_CONSUMER, HOST_RID] + NO_READY_TO_RUN.keys(),
     outputs = TFM_RID_TRANSITION_OUTPUTS,
 )

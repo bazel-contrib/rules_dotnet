@@ -1,7 +1,6 @@
 "Common functionality for transitions"
 
 load("@bazel_skylib//lib:sets.bzl", "sets")
-load("@platforms//host:constraints.bzl", "HOST_CONSTRAINTS")
 load(
     "//dotnet/private:common.bzl",
     "FRAMEWORK_COMPATIBILITY",
@@ -37,22 +36,43 @@ TFM_RID_TRANSITION_OUTPUTS = ["//dotnet:target_framework", "//dotnet:rid", FRAME
                              ["//dotnet:rid_compatible_%s" % rid for rid in PORTABLE_RUNTIME_GRAPH.keys()] + \
                              NO_READY_TO_RUN.keys()
 
-def platform_to_rid():
-    """Determines the .Net runtime identifier (RID) of the host that Bazel is running on.
+# The RID of the host. Its default reads the host's constraints in
+# //dotnet:BUILD.bazel, so that the transitions take the RID as an input instead
+# of loading @platforms//host into every rule that uses them.
+HOST_RID = "//dotnet:host_rid"
+
+def host_rid(settings):
+    """Returns the value of `HOST_RID`, failing if the host's RID is unknown.
+
+    Args:
+        settings: The settings a transition gets; `HOST_RID` must be one of its inputs.
 
     Returns:
-        The .Net RID of the host platform, e.g. "osx-arm64", "linux-x64" or "win-x64".
+        The RID of the host, e.g. "osx-arm64", "linux-x64" or "win-x64".
+    """
+    rid = settings[HOST_RID]
+    if not rid:
+        fail("rules_dotnet could not work out the RID of the host from its cpu and os constraints. " +
+             "Set it with --@rules_dotnet//dotnet:host_rid=<rid>, e.g. linux-x64.")
+    return rid
+
+def constraints_to_rid(constraints):
+    """Determines the .Net runtime identifier (RID) of a platform.
+
+    Args:
+        constraints: The constraint values of the platform, e.g. HOST_CONSTRAINTS.
+
+    Returns:
+        The .Net RID of the platform, e.g. "osx-arm64", "linux-x64" or "win-x64",
+        or "" if its cpu or os has no RID.
     """
     cpu_constraint = None
     os_constraint = None
-    for platform in HOST_CONSTRAINTS:
+    for platform in constraints:
         if platform.startswith("@platforms//cpu"):
             cpu_constraint = platform.split(":")[1]
         if platform.startswith("@platforms//os"):
             os_constraint = platform.split(":")[1]
-
-    if cpu_constraint == None or os_constraint == None:
-        fail("Could not determine the cpu or os constraint: {}/{}".format(cpu_constraint, os_constraint))
 
     rid_cpu = None
     rid_os = None
@@ -69,7 +89,7 @@ def platform_to_rid():
         rid_cpu = "arm64"
 
     if rid_cpu == None or rid_os == None:
-        fail("Could not determine the rid from the cpu/os constraint: {}/{}".format(cpu_constraint, os_constraint))
+        return ""
 
     return "{}-{}".format(rid_os, rid_cpu)
 
