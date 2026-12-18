@@ -15,6 +15,7 @@ load(
     "framework_preprocessor_symbols",
     "fsharp_checks_nullness",
     "fsharp_ref_assemblies_are_deterministic",
+    "fsharp_takes_parallel_compilation",
     "generate_warning_args",
     "get_framework_version_info",
     "is_core_framework",
@@ -294,6 +295,7 @@ def AssemblyAction(
         nowarn = nowarn,
         langversion = langversion,
         nullable = nullable,
+        takes_parallel_compilation = fsharp_takes_parallel_compilation(sdk_version),
         debug = debug,
         embed_sources = embed_sources,
         refs = irefs,
@@ -454,6 +456,17 @@ def _compile(compilation, srcs, out_dll, out_ref, out_pdb = None, out_xml = None
     if c.keyfile != None:
         args.add(c.keyfile, format = "--keyfile:%s")
         direct_inputs.append(c.keyfile)
+
+    # fsc type checks files in parallel by default in SDK 10.0.401 and 11, and names
+    # the result of an active pattern after a counter its threads share, so the
+    # order they reach it decides the names. An optimized build keeps those
+    # names in the data it writes for inlining, so no two of its assemblies
+    # need be the same. A debug build does not keep them. The option warns
+    # that it is for testing (FS0075), which `treat_warnings_as_errors` would
+    # make an error. `compiler_options` come after, so they can ask for it.
+    if not c.debug and c.takes_parallel_compilation:
+        args.add("--parallelcompilation-")
+        args.add("--nowarn:75")
 
     args.add_all(c.compiler_options)
 
