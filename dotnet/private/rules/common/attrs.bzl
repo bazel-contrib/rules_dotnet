@@ -539,13 +539,16 @@ FSHARP_COMMON_ATTRS = dicts.add(
     READY_TO_RUN_ATTRS,
     {
         "_fsharp_compiler_worker": attr.label(
-            doc = """The persistent worker that runs the F# compiler, keeping it warm between compilations.
+            doc = """The worker that runs the F# compiler.
 
-            Resolves to nothing unless `//dotnet/settings:use_compiler_worker` is
-            set, so that a workspace that does not use the worker never analyses
-            it.""",
-            default = "//dotnet/settings:fsharp_compiler_worker",
+            It runs every F# compile, so that a compile gives the same outputs
+            with the worker strategy as without. `//dotnet/settings:use_compiler_worker`
+            decides whether Bazel keeps it running between compiles.""",
+            default = "//dotnet/private/tools/fsharp_compiler_worker",
             cfg = "exec",
+        ),
+        "_use_compiler_worker": attr.label(
+            default = "//dotnet/settings:use_compiler_worker",
         ),
         "srcs": attr.label_list(
             doc = "The F# source and signature files, in compilation order.",

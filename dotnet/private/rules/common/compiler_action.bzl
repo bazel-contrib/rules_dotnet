@@ -14,8 +14,9 @@ def run_compiler(
         compiler_worker,
         args,
         inputs,
-        outputs):
-    """Runs `compiler` with `args`, in the persistent worker when there is one.
+        outputs,
+        persistent_worker = True):
+    """Runs `compiler` with `args`, through the worker when there is one.
 
     Args:
         actions: The rule's `ctx.actions`.
@@ -25,6 +26,8 @@ def run_compiler(
         compiler: The toolchain's compiler target, such as `toolchain.csharp_compiler`.
         compiler_wrapper: The script that runs the compiler when there is no worker.
         compiler_worker: The worker's `FilesToRunProvider`, or None.
+        persistent_worker: Whether Bazel may keep `compiler_worker` running
+            between compiles. Otherwise each compile starts it anew.
         args: The compiler's arguments, which always go into a response file.
         inputs: A depset of the files the compiler reads.
         outputs: The files the compiler writes.
@@ -44,7 +47,7 @@ def run_compiler(
             "requires-worker-protocol": "json",
             "supports-path-mapping": "1",
             "supports-workers": "1",
-        }
+        } if persistent_worker else {"supports-path-mapping": "1"}
     else:
         executable = compiler_wrapper
         wrapper_arguments, icu_tools = icu_wrapper_arguments(actions, toolchain)
