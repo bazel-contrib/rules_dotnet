@@ -173,6 +173,22 @@ def fsharp_checks_nullness(sdk_version):
     """
     return int(sdk_version.split(".")[0]) >= _FSHARP_NULLNESS_CHECKING_SDK_MAJOR
 
+# The first major SDK version whose F# compiler takes `--parallelcompilation`.
+# That of 10.0.100 compiles in parallel only when asked to; those of 10.0.401
+# and 11.0.100 do unless asked not to.
+_FSHARP_PARALLEL_COMPILATION_SDK_MAJOR = 10
+
+def fsharp_takes_parallel_compilation(sdk_version):
+    """Whether this SDK's F# compiler accepts `--parallelcompilation`.
+
+    Args:
+        sdk_version: The version of the .Net SDK, as `DotnetInfo.sdk_version`.
+
+    Returns:
+        True if the F# compiler accepts `--parallelcompilation[+|-]`.
+    """
+    return int(sdk_version.split(".")[0]) >= _FSHARP_PARALLEL_COMPILATION_SDK_MAJOR
+
 def get_toolchain(ctx):
     """The .Net toolchain a target compiles with.
 

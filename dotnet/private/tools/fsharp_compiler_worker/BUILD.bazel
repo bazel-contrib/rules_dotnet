@@ -7,6 +7,7 @@ compiler_worker_binary(
     name = "fsharp_compiler_worker",
     srcs = [
         "Program.cs",
+        "ReferenceNormalizer.cs",
         "//dotnet/private/tools/worker:srcs",
     ],
     target_frameworks = ["net11.0"],
