@@ -14,6 +14,7 @@ load(
     "HOST_RID",
     "NO_READY_TO_RUN",
     "TFM_RID_TRANSITION_OUTPUTS",
+    "host_rid",
     "rid_compatability_transition_outputs",
 )
 
@@ -22,7 +23,7 @@ def _impl(settings, attr):
         fail("{} is a tool of rules_dotnet's, so its `target_frameworks` names the one framework it builds for".format(attr.name))
 
     tfm = attr.target_frameworks[0]
-    rid = settings[HOST_RID]
+    rid = host_rid(settings)
     return dicts.add(
         {"//dotnet:target_framework": tfm, "//dotnet:rid": rid, FRAMEWORK_FROM_CONSUMER: True},
         FRAMEWORK_COMPATABILITY_TRANSITION_OUTPUTS[tfm],

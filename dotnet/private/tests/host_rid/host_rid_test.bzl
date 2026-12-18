@@ -1,7 +1,8 @@
-"""Tests that the transitions take the host's RID from the host_rid setting.
+"""Tests that the transitions take the host's RID from //dotnet:host_rid.
 
-The setting is the only place that reads the host's constraints, so the rules
-that use the transitions analyze the same on every host.
+The flag's default is the only place that reads the host's constraints, so the
+rules' implementations do not depend on the host. Which RID they pick still
+does, through the flag's value.
 """
 
 load("@bazel_skylib//lib:unittest.bzl", "analysistest", "asserts")
@@ -35,17 +36,21 @@ _bootstrap_probe = rule(
     cfg = bootstrap_tool_transition,
 )
 
-_OTHER_HOST = {str(Label("//dotnet/private/transitions:host_rid")): "win-arm64"}
+# A RID that constraints_to_rid never returns, so that the flag cannot pass for
+# the host's RID on any CI machine.
+_OTHER_HOST_RID = "linux-musl-x64"
+
+_OTHER_HOST = {str(Label("//dotnet:host_rid")): _OTHER_HOST_RID}
 
 def _host_rid_test_impl(ctx):
     env = analysistest.begin(ctx)
-    asserts.equals(env, "win-arm64", analysistest.target_under_test(env)[_RidInfo].rid)
+    asserts.equals(env, _OTHER_HOST_RID, analysistest.target_under_test(env)[_RidInfo].rid)
     return analysistest.end(env)
 
 _host_rid_test = analysistest.make(_host_rid_test_impl, config_settings = _OTHER_HOST)
 
 def host_rid_test_suite(name):
-    """Checks that a target with no RID and a bootstrap tool both get the host_rid setting's RID.
+    """Checks that a target with no RID and a bootstrap tool both get the RID //dotnet:host_rid is set to.
 
     Args:
         name: The name of the test suite.

@@ -25,6 +25,7 @@ load(
     "READY_TO_RUN_SHARED_FRAMEWORKS",
     "TFM_RID_TRANSITION_OUTPUTS",
     "TRIMMED",
+    "host_rid",
     "rid_compatability_transition_outputs",
 )
 
@@ -98,7 +99,7 @@ def _impl(settings, attr):
             runtime_identifier = netframework_runtime_identifier(runtime_identifier)
     elif runtime_identifier == "base":
         # Nothing above this target picked one.
-        runtime_identifier = settings[HOST_RID]
+        runtime_identifier = host_rid(settings)
 
         # .NET Framework only runs on Windows, whatever platform builds it.
         if is_netframework(transitioned_tfm):

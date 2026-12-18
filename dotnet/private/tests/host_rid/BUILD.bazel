@@ -1,3 +1,36 @@
+load("@bazel_lib//lib:diff_test.bzl", "diff_test")
+load("@bazel_skylib//rules:write_file.bzl", "write_file")
+load("//dotnet:defs.bzl", "csharp_library")
 load(":host_rid_test.bzl", "host_rid_test_suite")
 
 host_rid_test_suite(name = "host_rid_test")
+
+# Loading //dotnet:defs.bzl above puts every rule's .bzl files into this
+# package's load closure. None of them may load the host's constraints: those
+# differ from host to host, so the rules' implementations would too, and with
+# them every action key. Only the BUILD file that declares //dotnet:host_rid
+# may read them.
+csharp_library(
+    name = "lib",
+    srcs = [],
+    tags = ["manual"],
+    target_frameworks = ["net8.0"],
+)
+
+genquery(
+    name = "host_constraints_loads",
+    expression = "filter('platforms//host|host_platform|local_config_platform', buildfiles(//dotnet/private/tests/host_rid:lib))",
+    scope = [":lib"],
+)
+
+write_file(
+    name = "no_loads",
+    out = "no_loads.txt",
+    content = [],
+)
+
+diff_test(
+    name = "rules_do_not_load_host_constraints_test",
+    file1 = ":host_constraints_loads",
+    file2 = ":no_loads",
+)

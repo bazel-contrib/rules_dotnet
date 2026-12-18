@@ -1,14 +1,5 @@
 load("@bazel_lib//:bzl_library.bzl", "bzl_library")
-load("@bazel_skylib//rules:common_settings.bzl", "bool_setting", "string_setting")
-load("@platforms//host:constraints.bzl", "HOST_CONSTRAINTS")
-load(":common.bzl", "constraints_to_rid")
-
-# The RID of the host. See HOST_RID in common.bzl.
-string_setting(
-    name = "host_rid",
-    build_setting_default = constraints_to_rid(HOST_CONSTRAINTS),
-    visibility = ["//visibility:public"],
-)
+load("@bazel_skylib//rules:common_settings.bzl", "bool_setting")
 
 # Set on the edges from a .NET target to its dependencies, so that each picks
 # the framework its consumer can use. See tfm_transition.bzl.
