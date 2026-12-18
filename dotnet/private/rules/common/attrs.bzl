@@ -207,6 +207,7 @@ COMMON_ATTRS = {
         default = "//dotnet:target_framework",
     ),
     "_windows_constraint": attr.label(default = "@platforms//os:windows"),
+    # `get_compiler_wrapper` picks one by the OS the toolchain runs on.
     "_compiler_wrapper_sh": attr.label(
         default = "//dotnet/private:compiler_wrapper.sh",
         executable = True,

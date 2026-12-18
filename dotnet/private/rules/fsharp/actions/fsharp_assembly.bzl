@@ -11,6 +11,7 @@ load(
     "collect_compile_info",
     "copy_appsettings_to_dir",
     "copy_content_to_dir",
+    "executes_on_windows",
     "format_ref_arg",
     "framework_preprocessor_symbols",
     "fsharp_checks_nullness",
@@ -155,7 +156,6 @@ def AssemblyAction(
         nullable,
         project_sdk,
         compiler_options,
-        is_windows,
         user_secrets_id = "",
         frameworks = {}):
     """Creates the actions that compile an F# assembly.
@@ -199,7 +199,6 @@ def AssemblyAction(
         nullable: Whether nullness checking is enabled: "enable" or "disable".
         project_sdk: The project SDK being targeted
         compiler_options: Additional compiler options to pass to the compiler.
-        is_windows: Whether or not the target is running on Windows.
         user_secrets_id: The user secrets ID (`<UserSecretsId>` in MSBuild), or "" for none.
         frameworks: The shared frameworks the assembly references beyond Microsoft.NETCore.App, as `resolve_framework_references` returns them.
 
@@ -256,8 +255,11 @@ def AssemblyAction(
     out_pdb = actions.declare_file("%s/%s.pdb" % (out_dir, assembly_name))
     out_xml = actions.declare_file("%s/%s.xml" % (out_dir, assembly_name)) if generate_documentation_file else None
 
-    out_appsetting_files = copy_appsettings_to_dir(target_name, actions, is_windows, appsetting_files, out_dir)
-    out_content_files = copy_content_to_dir(target_name, actions, is_windows, content_file_mappings, out_dir)
+    # The copies run where the build runs, which is not the target platform when
+    # cross-compiling.
+    copies_on_windows = executes_on_windows(toolchain)
+    out_appsetting_files = copy_appsettings_to_dir(target_name, actions, copies_on_windows, appsetting_files, out_dir)
+    out_content_files = copy_content_to_dir(target_name, actions, copies_on_windows, content_file_mappings, out_dir)
 
     # A `.resx` is compiled and embedded; a culture's goes into a satellite
     # assembly instead.

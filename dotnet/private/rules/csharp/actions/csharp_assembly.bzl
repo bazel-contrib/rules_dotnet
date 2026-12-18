@@ -12,6 +12,7 @@ load(
     "collect_compile_info",
     "copy_appsettings_to_dir",
     "copy_content_to_dir",
+    "executes_on_windows",
     "format_ref_arg",
     "framework_preprocessor_symbols",
     "generate_warning_args",
@@ -398,7 +399,6 @@ def AssemblyAction(
         analyzer_configs,
         compiler_options,
         interceptors_namespaces,
-        is_windows,
         excluded_analyzers = [],
         enable_request_delegate_generator = "default",
         enable_configuration_binding_generator = "default",
@@ -466,7 +466,6 @@ def AssemblyAction(
         analyzer_configs: List of analyzer configuration files.
         compiler_options: Additional options to pass to the compiler.
         interceptors_namespaces: Namespaces that are allowed to contain interceptors.
-        is_windows: Whether or not the target is running on Windows.
         excluded_analyzers: File names of analyzer and source generator DLLs to leave out of the compilation.
         enable_request_delegate_generator: MSBuild's `EnableRequestDelegateGenerator`: `"true"`, `"false"`, or `"default"`.
         enable_configuration_binding_generator: MSBuild's `EnableConfigurationBindingGenerator`: `"true"`, `"false"`, or `"default"`.
@@ -622,8 +621,11 @@ def AssemblyAction(
         version = version,
     )
 
-    out_appsetting_files = copy_appsettings_to_dir(target_name, actions, is_windows, appsetting_files, out_dir)
-    out_content_files = copy_content_to_dir(target_name, actions, is_windows, content_file_mappings, out_dir)
+    # The copies run where the build runs, which is not the target platform when
+    # cross-compiling.
+    copies_on_windows = executes_on_windows(toolchain)
+    out_appsetting_files = copy_appsettings_to_dir(target_name, actions, copies_on_windows, appsetting_files, out_dir)
+    out_content_files = copy_content_to_dir(target_name, actions, copies_on_windows, content_file_mappings, out_dir)
 
     # The compiles.
     compilation = struct(

@@ -9,7 +9,7 @@ See docs/README.md#globalization-and-icu.
 """
 
 load("@bazel_skylib//rules:common_settings.bzl", "BuildSettingInfo")
-load("//dotnet/private:common.bzl", "to_rlocation_path")
+load("//dotnet/private:common.bzl", "executes_on_windows", "to_rlocation_path")
 
 # The runtime reads this to decide whether to load ICU at all. See
 # https://learn.microsoft.com/dotnet/core/runtime-config/globalization#invariant-mode
@@ -97,8 +97,13 @@ def icu_wrapper_arguments(actions, toolchain):
         toolchain: The resolved .Net toolchain.
 
     Returns:
-        An (arguments, tools) pair, both empty when the build carries no ICU.
+        An (arguments, tools) pair, both empty when the build carries no ICU or
+        the compiler runs on Windows, which does not load ICU from shared
+        libraries and whose wrapper takes no `--icu=`.
     """
+
+    if executes_on_windows(toolchain):
+        return [], []
 
     library = _icu_library(toolchain.exec_icu)
     if library == None:

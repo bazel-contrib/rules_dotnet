@@ -12,7 +12,6 @@ load(
     "is_debug",
     "resolve_enable_net_analyzers",
     "resolve_enforce_code_style_in_build",
-    "targets_windows",
 )
 load("//dotnet/private/rules/common:attrs.bzl", "CSHARP_LIBRARY_COMMON_ATTRS")
 load("//dotnet/private/rules/common:library.bzl", "build_library")
@@ -26,7 +25,7 @@ def _compile_action(ctx, tfm, toolchain):
     resources = split_resources(ctx)
     return AssemblyAction(
         ctx.actions,
-        get_compiler_wrapper(ctx),
+        get_compiler_wrapper(ctx, toolchain),
         compiler_worker = get_csharp_compiler_worker(ctx),
         label = ctx.label,
         additionalfiles = ctx.files.additionalfiles,
@@ -86,7 +85,6 @@ def _compile_action(ctx, tfm, toolchain):
         excluded_analyzers = ctx.attr.excluded_analyzers,
         enable_request_delegate_generator = ctx.attr.enable_request_delegate_generator,
         enable_configuration_binding_generator = ctx.attr.enable_configuration_binding_generator,
-        is_windows = targets_windows(ctx),
     )
 
 def _library_impl(ctx):

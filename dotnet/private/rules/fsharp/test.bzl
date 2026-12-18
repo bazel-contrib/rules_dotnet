@@ -12,7 +12,6 @@ load(
     "get_fsharp_compiler_worker",
     "get_toolchain",
     "is_debug",
-    "targets_windows",
 )
 load("//dotnet/private/rules/common:attrs.bzl", "FSHARP_BINARY_COMMON_ATTRS")
 load("//dotnet/private/rules/common:binary.bzl", "BINARY_OUTPUT_GROUPS_DOC", "build_binary")
@@ -26,7 +25,7 @@ def _compile_action(ctx, tfm, toolchain):
     resources = split_resources(ctx)
     return AssemblyAction(
         ctx.actions,
-        get_compiler_wrapper(ctx),
+        get_compiler_wrapper(ctx, toolchain),
         compiler_worker = get_fsharp_compiler_worker(ctx),
         label = ctx.label,
         debug = is_debug(ctx),
@@ -64,7 +63,6 @@ def _compile_action(ctx, tfm, toolchain):
         project_sdk = ctx.attr.project_sdk,
         frameworks = resolve_framework_references(ctx.attr.project_sdk, getattr(ctx.attr, "framework_references", [])),
         compiler_options = ctx.attr.compiler_options,
-        is_windows = targets_windows(ctx),
     )
 
 def _fsharp_test_impl(ctx):
