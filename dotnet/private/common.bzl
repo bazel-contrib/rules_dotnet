@@ -267,17 +267,31 @@ def get_csharp_compiler_worker(ctx):
     return _worker_executable(ctx.attr._csharp_compiler_worker)
 
 def get_fsharp_compiler_worker(ctx):
-    """The persistent worker to compile F# with, if it is enabled.
+    """The worker that runs every F# compile, persistent or not.
+
+    It makes a compile's outputs independent of where it runs, and the wrapper
+    script cannot: see the worker's sources.
 
     Args:
         ctx: The rule context.
 
     Returns:
-        The worker's `FilesToRunProvider`, or None when the compile should use
-        the wrapper script instead.
+        The worker's `FilesToRunProvider`.
     """
 
     return _worker_executable(ctx.attr._fsharp_compiler_worker)
+
+def uses_persistent_compiler_worker(ctx):
+    """Whether `//dotnet/settings:use_compiler_worker` is set.
+
+    Args:
+        ctx: The rule context.
+
+    Returns:
+        True if the compile actions may run in a persistent worker.
+    """
+
+    return ctx.attr._use_compiler_worker[BuildSettingInfo].value
 
 def resolve_tristate(value, default):
     """Resolves a `"true"`, `"false"`, or `"default"` attribute, where `"default"` takes `default`."""

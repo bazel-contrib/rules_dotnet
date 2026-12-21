@@ -38,8 +38,8 @@ config_setting(
     visibility = ["//visibility:public"],
 )
 
-# The compiler workers when `use_compiler_worker` is on, and nothing otherwise.
-# Aliases, so that a build with the workers off never analyzes them.
+# The C# compiler worker when `use_compiler_worker` is on, and nothing
+# otherwise, so that a build with it off never analyzes it.
 alias(
     name = "csharp_compiler_worker",
     actual = select({
@@ -49,12 +49,10 @@ alias(
     visibility = ["//visibility:public"],
 )
 
+# F# compiles always run through their worker; see `_fsharp_compiler_worker`.
 alias(
     name = "fsharp_compiler_worker",
-    actual = select({
-        ":compiler_worker_enabled": "//dotnet/private/tools/fsharp_compiler_worker",
-        "//conditions:default": ":no_compiler_worker",
-    }),
+    actual = "//dotnet/private/tools/fsharp_compiler_worker",
     visibility = ["//visibility:public"],
 )
 

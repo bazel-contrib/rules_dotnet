@@ -124,6 +124,7 @@ def AssemblyAction(
         actions,
         compiler_wrapper,
         compiler_worker,
+        persistent_worker,
         label,
         debug,
         embed_sources,
@@ -166,7 +167,8 @@ def AssemblyAction(
     Args:
         actions: Bazel module providing functions to create actions.
         compiler_wrapper: The wrapper script that invokes the F# compiler.
-        compiler_worker: The persistent worker to compile with, or None to fall back to the wrapper script.
+        compiler_worker: The F# compiler worker, which runs every compile.
+        persistent_worker: Whether Bazel may keep the worker running between compiles.
         label: The label of the target. This is used to determine the relative path of embedded resources.
         debug: Emits debugging information.
         embed_sources: Embeds the sources in the PDB.
@@ -282,6 +284,7 @@ def AssemblyAction(
         actions = actions,
         compiler_wrapper = compiler_wrapper,
         compiler_worker = compiler_worker,
+        persistent_worker = persistent_worker,
         toolchain = toolchain,
         label = label,
         target_name = target_name,
@@ -466,6 +469,8 @@ def _compile(compilation, srcs, out_dll, out_ref, out_pdb = None, out_xml = None
     # need be the same. A debug build does not keep them. The option warns
     # that it is for testing (FS0075), which `treat_warnings_as_errors` would
     # make an error. `compiler_options` come after, so they can ask for it.
+    # TODO: Remove once https://github.com/dotnet/fsharp/issues/21137 is fixed
+    # in every supported SDK.
     if not c.debug and c.takes_parallel_compilation:
         args.add("--parallelcompilation-")
         args.add("--nowarn:75")
@@ -480,6 +485,7 @@ def _compile(compilation, srcs, out_dll, out_ref, out_pdb = None, out_xml = None
         compiler = c.toolchain.fsharp_compiler,
         compiler_wrapper = c.compiler_wrapper,
         compiler_worker = c.compiler_worker,
+        persistent_worker = c.persistent_worker,
         args = args,
         inputs = depset(direct = direct_inputs, transitive = [c.framework_files, c.refs, c.compile_data]),
         outputs = outputs,

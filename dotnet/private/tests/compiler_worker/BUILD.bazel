@@ -1,4 +1,6 @@
-load("//dotnet:defs.bzl", "csharp_nunit_test")
+load("@bazel_lib//:bzl_library.bzl", "bzl_library")
+load("//dotnet:defs.bzl", "csharp_nunit_test", "fsharp_library")
+load(":fsharp_worker_tests.bzl", "fsharp_worker_with_setting_off_test", "fsharp_worker_with_setting_on_test")
 
 # The compiles link resolution matters for need a build server that outlives a
 # worker directory, so only this exercises it.
@@ -56,4 +58,33 @@ csharp_nunit_test(
     target_frameworks = ["net10.0"],
     toolchains = ["//dotnet:resolved_toolchain"],
     deps = ["//tools/runfiles"],
+)
+
+# An F# compile runs through the worker whether or not it persists, so that
+# both give the same outputs.
+fsharp_library(
+    name = "fsharp_library",
+    srcs = ["Library.fs"],
+    tags = ["manual"],
+    target_frameworks = ["net11.0"],
+)
+
+fsharp_worker_with_setting_on_test(
+    name = "fsharp_worker_with_setting_on_test",
+    target_under_test = ":fsharp_library",
+)
+
+fsharp_worker_with_setting_off_test(
+    name = "fsharp_worker_with_setting_off_test",
+    target_under_test = ":fsharp_library",
+)
+
+bzl_library(
+    name = "fsharp_worker_tests",
+    srcs = ["fsharp_worker_tests.bzl"],
+    visibility = ["//dotnet:__subpackages__"],
+    deps = [
+        "//dotnet/private/tests:utils",
+        "@bazel_skylib//lib:unittest",
+    ],
 )

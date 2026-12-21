@@ -9,6 +9,7 @@ load(
     "get_fsharp_compiler_worker",
     "get_toolchain",
     "is_debug",
+    "uses_persistent_compiler_worker",
 )
 load("//dotnet/private/rules/common:attrs.bzl", "FSHARP_LIBRARY_COMMON_ATTRS")
 load("//dotnet/private/rules/common:library.bzl", "build_library")
@@ -24,6 +25,7 @@ def _compile_action(ctx, tfm, toolchain):
         ctx.actions,
         get_compiler_wrapper(ctx, toolchain),
         compiler_worker = get_fsharp_compiler_worker(ctx),
+        persistent_worker = uses_persistent_compiler_worker(ctx),
         label = ctx.label,
         debug = is_debug(ctx),
         embed_sources = ctx.attr.embed_sources,

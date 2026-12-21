@@ -50,6 +50,7 @@ namespace FSharpCompilerWorker
             var persistent = Worker.TakeFlag(rest, "--persistent_worker");
 
             var inProcess = InProcessCompiler.TryCreate(compiler);
+            var saidNotHosted = false;
 
             int Compile(List<string> arguments, StringBuilder output)
             {
@@ -66,6 +67,16 @@ namespace FSharpCompilerWorker
                 // output.
                 if (inProcess == null)
                 {
+                    if (!saidNotHosted)
+                    {
+                        saidNotHosted = true;
+                        output.AppendLine(
+                            "note: rules_dotnet's F# compiler worker cannot load this F# compiler, so it runs fsc " +
+                            "in a process of its own. Its outputs then depend on the execution root, through the " +
+                            "source paths in quotations and the length of the PDB path, and its reference " +
+                            "assemblies keep their source positions.");
+                    }
+
                     return Worker.RunCompiler(dotnet, compiler, Array.Empty<string>(), arguments, "--pathmap:", output);
                 }
 
@@ -318,6 +329,10 @@ namespace FSharpCompilerWorker
         /// </remarks>
         public class ExecutionRootFileSystem : DispatchProxy
         {
+            // TODO: Remove once fsc maps the paths in quotations
+            // (https://github.com/dotnet/fsharp/issues/21020) and in incomplete
+            // matches (https://github.com/dotnet/fsharp/issues/21021), and every
+            // supported SDK has https://github.com/dotnet/fsharp/pull/20509.
             private const string Root = "./";
             private const string SymbolsOption = "--pdb:";
             private const string IsPathRooted = "IsPathRootedShim";
@@ -388,6 +403,8 @@ namespace FSharpCompilerWorker
                         // Diagnostics take the full path of a source file from
                         // GetFullPath, so only the PDB keeps its own there. Only a
                         // compiler without dotnet/fsharp#20509 needs that.
+                        // TODO: Remove the PDB case once every supported SDK has
+                        // https://github.com/dotnet/fsharp/pull/20509.
                         case NormalizePath:
                         case GetFullPath when path.EndsWith(".pdb", StringComparison.OrdinalIgnoreCase):
                             return path;
@@ -696,12 +713,16 @@ namespace FSharpCompilerWorker
                 // the sources are numbered as they would be in a new process. The
                 // table is global to the compiler, which assumes a process per
                 // compile.
+                // TODO: Remove once https://github.com/dotnet/fsharp/issues/20834
+                // is fixed in every supported SDK.
                 foreach (var argument in arguments)
                 {
                     _fileNumbers.TryRemove(argument, out _);
                 }
 
                 // Every compile makes up its names from where the first one began.
+                // TODO: Remove once fsc stops naming output after the process-wide
+                // counter (https://github.com/dotnet/fsharp/issues/20834).
                 _uniqueCount.SetValue(null, _firstUnique);
 
                 // (ctok, argv, legacyReferenceResolver, bannerAlreadyPrinted,
