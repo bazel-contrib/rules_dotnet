@@ -522,6 +522,8 @@ public class CompilerWorkersTest
         };
         // fsc optimizes files in parallel by default, and names some values from
         // a counter they share, in whatever order they get to it.
+        // TODO: Drop the option once https://github.com/dotnet/fsharp/issues/21137
+        // is fixed in every supported SDK.
         arguments.AddRange(optimize
             ? new[] { "--debug-", "--optimize+", "--parallelcompilation-" }
             : new[] { "--debug+", "--optimize-", "--tailcalls-" });

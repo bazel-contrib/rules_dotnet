@@ -469,6 +469,8 @@ def _compile(compilation, srcs, out_dll, out_ref, out_pdb = None, out_xml = None
     # need be the same. A debug build does not keep them. The option warns
     # that it is for testing (FS0075), which `treat_warnings_as_errors` would
     # make an error. `compiler_options` come after, so they can ask for it.
+    # TODO: Remove once https://github.com/dotnet/fsharp/issues/21137 is fixed
+    # in every supported SDK.
     if not c.debug and c.takes_parallel_compilation:
         args.add("--parallelcompilation-")
         args.add("--nowarn:75")
