@@ -1,4 +1,8 @@
-"""Analysis tests that an F# compile runs the F# compiler worker, persistent or not."""
+"""Analysis tests that an F# compile runs the F# compiler worker, persistent or not.
+
+Whether Bazel may keep the worker running is an execution requirement, which a
+Starlark `Action` does not expose, so these check only the executable.
+"""
 
 load("@bazel_skylib//lib:unittest.bzl", "analysistest", "asserts")
 load("//dotnet/private/tests:utils.bzl", "only_action")
@@ -19,5 +23,5 @@ def _with_worker_setting(value):
         config_settings = {str(Label("//dotnet/settings:use_compiler_worker")): value},
     )
 
-fsharp_persistent_worker_test = _with_worker_setting(True)
-fsharp_one_shot_worker_test = _with_worker_setting(False)
+fsharp_worker_with_setting_on_test = _with_worker_setting(True)
+fsharp_worker_with_setting_off_test = _with_worker_setting(False)

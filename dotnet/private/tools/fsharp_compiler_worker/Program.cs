@@ -50,6 +50,7 @@ namespace FSharpCompilerWorker
             var persistent = Worker.TakeFlag(rest, "--persistent_worker");
 
             var inProcess = InProcessCompiler.TryCreate(compiler);
+            var saidNotHosted = false;
 
             int Compile(List<string> arguments, StringBuilder output)
             {
@@ -66,6 +67,16 @@ namespace FSharpCompilerWorker
                 // output.
                 if (inProcess == null)
                 {
+                    if (!saidNotHosted)
+                    {
+                        saidNotHosted = true;
+                        output.AppendLine(
+                            "note: rules_dotnet's F# compiler worker cannot load this F# compiler, so it runs fsc " +
+                            "in a process of its own. Its outputs then depend on the execution root, through the " +
+                            "source paths in quotations and the length of the PDB path, and its reference " +
+                            "assemblies keep their source positions.");
+                    }
+
                     return Worker.RunCompiler(dotnet, compiler, Array.Empty<string>(), arguments, "--pathmap:", output);
                 }
 

@@ -1,6 +1,6 @@
 load("@bazel_lib//:bzl_library.bzl", "bzl_library")
 load("//dotnet:defs.bzl", "csharp_nunit_test", "fsharp_library")
-load(":fsharp_worker_tests.bzl", "fsharp_one_shot_worker_test", "fsharp_persistent_worker_test")
+load(":fsharp_worker_tests.bzl", "fsharp_worker_with_setting_off_test", "fsharp_worker_with_setting_on_test")
 
 # The compiles link resolution matters for need a build server that outlives a
 # worker directory, so only this exercises it.
@@ -69,13 +69,13 @@ fsharp_library(
     target_frameworks = ["net11.0"],
 )
 
-fsharp_persistent_worker_test(
-    name = "fsharp_persistent_worker_test",
+fsharp_worker_with_setting_on_test(
+    name = "fsharp_worker_with_setting_on_test",
     target_under_test = ":fsharp_library",
 )
 
-fsharp_one_shot_worker_test(
-    name = "fsharp_one_shot_worker_test",
+fsharp_worker_with_setting_off_test(
+    name = "fsharp_worker_with_setting_off_test",
     target_under_test = ":fsharp_library",
 )
 

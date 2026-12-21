@@ -78,14 +78,14 @@ linux_exec_windows_target_test(
 
 windows_exec_linux_target_test(
     name = "windows_exec_linux_target_fsharp_test",
-    expected_scripts = ["compiler_wrapper.bat"],
+    expected_scripts = ["fsharp_compiler_worker.dll.bat"],
     mnemonic = "FSharpCompile",
     target_under_test = ":app",
 )
 
 linux_exec_windows_target_test(
     name = "linux_exec_windows_target_fsharp_test",
-    expected_scripts = ["compiler_wrapper.sh"],
+    expected_scripts = ["fsharp_compiler_worker.dll.sh"],
     mnemonic = "FSharpCompile",
     target_under_test = ":app",
 )
