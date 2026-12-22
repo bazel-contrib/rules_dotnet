@@ -23,6 +23,10 @@ load(
     "collect_static_web_assets",
 )
 load(
+    "//dotnet/private/rules/nuget:roslyn_analyzers.bzl",
+    "select_roslyn_analyzers",
+)
+load(
     "//dotnet/private/rules/ready_to_run:ready_to_run.bzl",
     "READY_TO_RUN_ATTRS",
     "compile_ready_to_run_images",
@@ -31,6 +35,9 @@ load(
 load("//dotnet/private/transitions:native_transition.bzl", "native_transition")
 
 def _import_library(ctx):
+    toolchain = get_toolchain(ctx)
+    sdk_version = toolchain.dotnetinfo.sdk_version
+
     (
         _irefs,
         prefs,
@@ -47,7 +54,7 @@ def _import_library(ctx):
         ctx.attr.deps,
         None,
         [],
-        get_toolchain(ctx).strict_deps[BuildSettingInfo].value,
+        toolchain.strict_deps[BuildSettingInfo].value,
     )
 
     nuget_info = NuGetInfo(
@@ -69,9 +76,9 @@ def _import_library(ctx):
         refs = ctx.files.refs,
         irefs = ctx.files.refs,
         analyzers = ctx.files.analyzers,
-        analyzers_csharp = ctx.files.analyzers_csharp,
-        analyzers_fsharp = ctx.files.analyzers_fsharp,
-        analyzers_vb = ctx.files.analyzers_vb,
+        analyzers_csharp = select_roslyn_analyzers(ctx.files.analyzers_csharp, sdk_version),
+        analyzers_fsharp = select_roslyn_analyzers(ctx.files.analyzers_fsharp, sdk_version),
+        analyzers_vb = select_roslyn_analyzers(ctx.files.analyzers_vb, sdk_version),
         compile_data = ctx.files.typeproviders,
         exports = [],
         transitive_compile_data = depset([]),

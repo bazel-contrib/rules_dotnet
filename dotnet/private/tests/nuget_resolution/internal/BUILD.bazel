@@ -3,11 +3,6 @@ load("@bazel_lib//:bzl_library.bzl", "bzl_library")
 package(default_visibility = ["//dotnet/private/tests/nuget_resolution:__subpackages__"])
 
 bzl_library(
-    name = "declaration",
-    srcs = ["declaration.bzl"],
-)
-
-bzl_library(
     name = "fixtures",
     srcs = ["fixtures.bzl"],
     deps = [
@@ -36,4 +31,9 @@ bzl_library(
         "//dotnet/private/rules/nuget:package",
         "//dotnet/private/tests/nuget_resolution:tests",
     ],
+)
+
+bzl_library(
+    name = "declaration",
+    srcs = ["declaration.bzl"],
 )

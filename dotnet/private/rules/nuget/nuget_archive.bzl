@@ -39,6 +39,10 @@ load(
 )
 load("//dotnet/private/sdk:frameworks.bzl", "framework_platform", "normalize_platform_framework")
 load(
+    "//dotnet/private/rules/nuget:roslyn_analyzers.bzl",
+    "parse_roslyn_folder",
+)
+load(
     "//dotnet/private/sdk:rids.bzl",
     "RUNTIME_GRAPH",
 )
@@ -47,17 +51,18 @@ load(
 # while loop. No package comes close.
 _MAX_DIRECTORIES = 1000000
 
-def _list_files(ctx):
-    """Lists every file in the repository, by its path from the root.
+def _list_files(ctx, root = "."):
+    """Lists every file under `root`, by its path relative to `root`.
 
     Args:
       ctx: The repository context.
+      root: The directory to list, relative to the repository root.
 
     Returns:
       The sorted paths, separated by forward slashes on every platform.
     """
     files = []
-    pending = [(ctx.path("."), "")]
+    pending = [(ctx.path(root), "")]
 
     for _ in range(_MAX_DIRECTORIES):
         if not pending:
@@ -184,6 +189,32 @@ def _process_build_file(groups, file):
 
     groups["build"].setdefault(tfm, {"lib": [], "ref": []})[file_type].append(file)
 
+# `buildTransitive/<tfm>/<assembly>.dll`.
+#
+# `buildTransitive` is the transitively flowing variant of `build`, and some
+# packages ship their assemblies there instead of under `lib` (`MSTest.
+# TestAdapter` has no `lib/` folder at all). They are merged into the lib
+# group in _group_package_files and resolve like `lib/<tfm>` assemblies.
+# Only a DLL sitting directly under the framework folder counts; platform
+# specific subfolders such as `buildTransitive/net6.0/winui` are not
+# portable, and props/targets are not assemblies.
+def _process_build_transitive_file(groups, file):
+    parts = file.split("/")
+
+    if len(parts) != 3:
+        return
+
+    tfm = _normalize_tfm(parts[1])
+
+    if tfm == None:
+        return
+
+    # See https://github.com/bazel-contrib/rules_dotnet/issues/405
+    if not file.endswith(".dll") or file.endswith(".resources.dll"):
+        return
+
+    groups["buildTransitive"].setdefault(tfm, []).append(file)
+
 # `typeproviders/<fsharp version>/<tfm>/<assembly>.dll`.
 def _process_typeprovider_file(groups, file):
     if not file.endswith(".dll"):
@@ -217,8 +248,11 @@ def _process_analyzer_file(groups, file):
         groups["analyzers"]["dotnet"].append(file)
     elif len(parts) == 4:
         _add_language_analyzer(groups, parts[2], file)
-    elif len(parts) == 5:
-        groups["analyzers_by_roslyn"].setdefault(parts[3], {}).setdefault(parts[2], []).append(file)
+    elif len(parts) == 5 and parse_roslyn_folder(parts[2]) != None:
+        # Keep every valid Roslyn-versioned analyzer folder in the archive;
+        # `import_library` selects the highest version compatible with the
+        # active toolchain's SDK at analysis time.
+        _add_language_analyzer(groups, parts[3], file)
 
 def _add_language_analyzer(groups, language, file):
     group = groups["analyzers"].get("dotnet/%s" % language)
@@ -226,40 +260,6 @@ def _add_language_analyzer(groups, language, file):
     # A folder naming something other than a language rules_dotnet compiles.
     if group != None:
         group.append(file)
-
-def _roslyn_order(folder):
-    """Orders a `roslyn<major>.<minor>` folder by version rather than by name.
-
-    Args:
-      folder: The folder name as it appears under `analyzers/dotnet`.
-
-    Returns:
-      A sort key. Folders that do not name a Roslyn version order after every
-      one that does, so they are only reached when nothing else is on offer.
-    """
-    if not folder.startswith("roslyn"):
-        return [1]
-
-    order = [0]
-
-    for part in folder[len("roslyn"):].split("."):
-        if not part.isdigit():
-            return [1]
-
-        order.append(int(part))
-
-    return order
-
-# The Roslyn an analyzer was built against. The SDK takes the newest version the
-# running compiler can load; rules_dotnet does not know that version, so it takes
-# the lowest, which every compiler can load.
-# See https://github.com/dotnet/sdk/issues/20355.
-def _resolve_roslyn_analyzers(groups):
-    for (language, by_version) in groups["analyzers_by_roslyn"].items():
-        lowest = sorted(by_version.keys(), key = _roslyn_order)[0]
-
-        for file in by_version[lowest]:
-            _add_language_analyzer(groups, language, file)
 
 def _process_portable_runtimes_file(group, parts, file):
     """Records a `runtimes` file for a RID-less restore, which keeps every RID folder as spelled.
@@ -373,6 +373,8 @@ def _process_key_and_file(groups, key, file):
         _process_runtimes_file(groups, file)
     elif key == "build":
         _process_build_file(groups, file)
+    elif key == "buildTransitive":
+        _process_build_transitive_file(groups, file)
     elif key == "tools":
         _process_tools_file(groups, file)
 
@@ -421,15 +423,18 @@ def _new_groups():
         # NB: Only the assemblies are picked up; the MSBuild props and targets
         #     that packages ship here are not run.
         "build": {},
+        # Assemblies some packages ship under buildTransitive/<TFM>/ instead
+        # of lib/<TFM>/ (`MSTest.TestAdapter` has no lib/ folder at all).
+        # They are merged into the lib group below.
+        # Format: buildTransitive/<TFM>/<assembly>.dll
+        "buildTransitive": {},
         # See: https://github.com/dotnet/sdk/blob/master/documentation/general/tool-nuget-package-format.md
         # Format: tools/<TFM>/any/...
         # NB: Dotnet requires portable assemblies in the tools folder, so RID is always 'any'
         "tools": {},
-        # Bookkeeping rather than assets: analyzers still keyed by the Roslyn
-        # they were built against, the `lib`/`ref` folder names that do not name
-        # a framework rules_dotnet can target, and the frameworks the package
-        # supports through MSBuild assets rather than assemblies.
-        "analyzers_by_roslyn": {},
+        # Bookkeeping rather than assets: the `lib`/`ref` folder names that do
+        # not name a framework rules_dotnet can target, and the frameworks the
+        # package supports through MSBuild assets rather than assemblies.
         "unsupported_tfms": {},
         "build_compat": {
             "any": False,
@@ -484,13 +489,18 @@ def _group_package_files(id, all_files):
         elif not in_folder and lower.endswith(".nuspec"):
             groups["metadata"]["nuspec"] = file
 
-    _resolve_roslyn_analyzers(groups)
-
     # The runtime group comes from `lib` alone. `ref` never contributes to it,
     # and never constrains which `lib` entry is picked.
     libs = dict(groups["lib"])
 
     for (tfm, files) in groups["typeproviders"].items():
+        libs[tfm] = libs.get(tfm, []) + files
+
+    # Assemblies under `buildTransitive/<tfm>/` stand in for `lib/<tfm>` ones,
+    # so they join the lib group and resolve through it — the runtime ships
+    # them next to the binary and the compile group falls back to them when
+    # the package ships no `ref/` folder.
+    for (tfm, files) in groups["buildTransitive"].items():
         libs[tfm] = libs.get(tfm, []) + files
 
     # RID bound assemblies stand in for the whole lib group when one applies,
@@ -866,19 +876,53 @@ def _get_package_urls(ctx, sources, auth, package_id, package_version):
 
     return urls
 
+def fetch_package_into(ctx, id, version, urls, integrity, prefix):
+    """Downloads a .nupkg and extracts it under `prefix` in the repository.
+
+    Args:
+      ctx: The repository context. When it has a `netrc` attribute it is used
+        for authentication, otherwise the user's netrc.
+      id: The package id.
+      version: The normalized package version.
+      urls: The download URLs of the `.nupkg`, tried in order.
+      integrity: The expected sha512 as an SRI string, or "" to skip the check.
+      prefix: The directory to extract into, relative to the repository root,
+        with a trailing slash; "" for the root itself.
+
+    Returns:
+      A struct with `nupkg` (the name of the `.nupkg` inside `prefix`) and
+      `files` (every extracted path, relative to `prefix`, sorted).
+    """
+    netrc = read_netrc(ctx, ctx.attr.netrc) if getattr(ctx.attr, "netrc", None) else read_user_netrc(ctx)
+
+    # The nupkg name must be the lowercased id and version: the hub's
+    # nuget_package targets address it as `<library_name.lower()>.<version.lower()>.nupkg`
+    # (package.bzl), and the unpinned hub calls this with the lock file's
+    # original-casing id.
+    nupkg_name = "%s.%s.nupkg" % (id.lower(), version.lower())
+
+    ctx.download(urls, output = prefix + nupkg_name, integrity = integrity, auth = _auth(netrc, urls))
+    ctx.extract(archive = prefix + nupkg_name, output = prefix, type = "zip")
+
+    all_files = _list_files(ctx, prefix if prefix else ".")
+
+    return struct(nupkg = nupkg_name, files = all_files)
+
 def _nuget_archive_impl(ctx):
-    netrc = read_netrc(ctx, ctx.attr.netrc) if ctx.attr.netrc else read_user_netrc(ctx)
+    if ctx.attr.urls:
+        # The urls are recorded in the lock file; no feed index download is
+        # needed to derive them. `sources` still feeds auth resolution.
+        urls = ctx.attr.urls
+    else:
+        netrc = read_netrc(ctx, ctx.attr.netrc) if ctx.attr.netrc else read_user_netrc(ctx)
 
-    # A V3 feed's packages can be served from another host than its service
-    # index, so each is matched against the netrc on its own.
-    urls = _get_package_urls(ctx, ctx.attr.sources, _auth(netrc, ctx.attr.sources), ctx.attr.id, ctx.attr.version)
+        # A V3 feed's packages can be served from another host than its service
+        # index, so each is matched against the netrc on its own.
+        urls = _get_package_urls(ctx, ctx.attr.sources, _auth(netrc, ctx.attr.sources), ctx.attr.id, ctx.attr.version)
 
-    nupkg_name = "%s.%s.nupkg" % (ctx.attr.id, ctx.attr.version)
+    package = fetch_package_into(ctx, ctx.attr.id, ctx.attr.version, urls, ctx.attr.sha512, "")
 
-    ctx.download(urls, output = nupkg_name, integrity = ctx.attr.sha512, auth = _auth(netrc, urls))
-    ctx.extract(archive = nupkg_name, type = "zip")
-
-    _write_repository(ctx, ctx.attr.id, nupkg_name, _list_files(ctx))
+    _write_repository(ctx, ctx.attr.id, package.nupkg, package.files)
 
     # Without a checksum the package is whatever the feed serves today.
     return ctx.repo_metadata(reproducible = bool(ctx.attr.sha512))
@@ -913,6 +957,9 @@ NuGet V2 feed.""",
             doc = """The subresource integrity of the `.nupkg`, e.g. `sha512-<base64>`.
 
 Empty to download the package without verifying it.""",
+        ),
+        "urls": attr.string_list(
+            doc = "The download URLs of the .nupkg, e.g. recorded in a lock file. When set, no feed index is downloaded to derive URLs; `sources` then only feeds authentication.",
         ),
     },
 )
