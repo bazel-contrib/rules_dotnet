@@ -42,7 +42,7 @@ load(
 )
 load("//dotnet/private/sdk:packs.bzl", "NETCORE_FRAMEWORK", "WASM_RID", "WINDOWS_ONLY_FRAMEWORKS")
 load("//dotnet/private/sdk/runtime_packs:runtime_pack.bzl", "runtime_pack_of_frameworks")
-load("//dotnet/private/transitions:tfm_transition.bzl", "publish_binary_transition", "tfm_transition")
+load("//dotnet/private/transitions:tfm_transition.bzl", "TARGET_RID", "publish_binary_transition", "tfm_transition")
 
 def _binary(ctx):
     return ctx.split_attr.binary["binary"]
@@ -1013,16 +1013,6 @@ _STRICT_FRAMEWORK_REFERENCES = select({
     "//conditions:default": True,
 })
 
-# Resolved here because the TFM/RID transition cannot see the target platform.
-_TARGET_RID = select({
-    "@rules_dotnet//dotnet/private:linux-arm64": "linux-arm64",
-    "@rules_dotnet//dotnet/private:linux-x64": "linux-x64",
-    "@rules_dotnet//dotnet/private:osx-arm64": "osx-arm64",
-    "@rules_dotnet//dotnet/private:osx-x64": "osx-x64",
-    "@rules_dotnet//dotnet/private:windows-arm64": "win-arm64",
-    "@rules_dotnet//dotnet/private:windows-x64": "win-x64",
-})
-
 def _publish_binary_macro_impl(name, **kwargs):
     if kwargs.pop("wasm", False):
         _publish_wasm(name, kwargs)
@@ -1049,7 +1039,7 @@ def _publish_binary_macro_impl(name, **kwargs):
             )
 
     if rid == None:
-        kwargs["runtime_identifier"] = _TARGET_RID
+        kwargs["runtime_identifier"] = TARGET_RID
         kwargs["runtime_identifier_from_platform"] = True
 
     if kwargs.get("strict_framework_references", None) == None:

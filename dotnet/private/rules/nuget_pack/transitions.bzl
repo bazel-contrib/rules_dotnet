@@ -47,8 +47,8 @@ def _impl(settings, attr):
     incoming_rid = settings["//dotnet:rid"]
 
     # None keeps the incoming runtime identifier, which the library's own
-    # transition resolves to the host's when nothing upstream set one, as it
-    # does for any other build.
+    # transition resolves to the target platform's when nothing upstream set
+    # one, as it does for any other build.
     rids = attr.runtime_identifiers or [None]
 
     splits = {}

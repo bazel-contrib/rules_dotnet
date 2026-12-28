@@ -18,7 +18,7 @@ load("//dotnet/private/rules/common:resx.bzl", "split_resources")
 load("//dotnet/private/rules/content_files:content_files.bzl", "resolve_content_file_mappings")
 load("//dotnet/private/rules/fsharp/actions:fsharp_assembly.bzl", "AssemblyAction")
 load("//dotnet/private/sdk:packs.bzl", "resolve_framework_references")
-load("//dotnet/private/transitions:tfm_transition.bzl", "tfm_transition")
+load("//dotnet/private/transitions:tfm_transition.bzl", "target_rid_initializer", "tfm_transition")
 
 def _compile_action(ctx, tfm, toolchain):
     resources = split_resources(ctx)
@@ -71,6 +71,7 @@ def _binary_private_impl(ctx):
 fsharp_binary = rule(
     _binary_private_impl,
     doc = """Compiles an F# executable.""" + BINARY_OUTPUT_GROUPS_DOC,
+    initializer = target_rid_initializer,
     attrs = dicts.add(FSHARP_BINARY_COMMON_ATTRS, WINEXE_ATTRS),
     executable = True,
     toolchains = [

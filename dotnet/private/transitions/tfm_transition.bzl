@@ -29,6 +29,23 @@ load(
     "rid_compatability_transition_outputs",
 )
 
+# The transition cannot see the constraints of the target platform, so an
+# attribute hands them over as a RID.
+_TARGET_RIDS = {
+    Label("//dotnet/private:linux-arm64"): "linux-arm64",
+    Label("//dotnet/private:linux-x64"): "linux-x64",
+    Label("//dotnet/private:osx-arm64"): "osx-arm64",
+    Label("//dotnet/private:osx-x64"): "osx-x64",
+    Label("//dotnet/private:windows-arm64"): "win-arm64",
+    Label("//dotnet/private:windows-x64"): "win-x64",
+}
+
+TARGET_RID = select(_TARGET_RIDS)
+
+def target_rid_initializer(**_kwargs):
+    """The initializer of the rules whose targets default to the RID of the platform they are built for."""
+    return {"target_platform_rid": select(_TARGET_RIDS | {"//conditions:default": ""})}
+
 def _ready_to_run(settings, attr, transitioned_tfm, runtime_identifier):
     """The ReadyToRun settings a target passes down.
 
@@ -99,7 +116,7 @@ def _impl(settings, attr):
             runtime_identifier = netframework_runtime_identifier(runtime_identifier)
     elif runtime_identifier == "base":
         # Nothing above this target picked one.
-        runtime_identifier = host_rid(settings)
+        runtime_identifier = getattr(attr, "target_platform_rid", "") or host_rid(settings)
 
         # .NET Framework only runs on Windows, whatever platform builds it.
         if is_netframework(transitioned_tfm):

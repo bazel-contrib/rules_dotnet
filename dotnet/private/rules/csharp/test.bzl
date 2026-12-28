@@ -22,7 +22,7 @@ load("//dotnet/private/rules/common:resx.bzl", "split_resources")
 load("//dotnet/private/rules/content_files:content_files.bzl", "resolve_content_file_mappings")
 load("//dotnet/private/rules/csharp/actions:csharp_assembly.bzl", "AssemblyAction")
 load("//dotnet/private/sdk:packs.bzl", "resolve_framework_references")
-load("//dotnet/private/transitions:tfm_transition.bzl", "tfm_transition")
+load("//dotnet/private/transitions:tfm_transition.bzl", "target_rid_initializer", "tfm_transition")
 
 def _compile_action(ctx, tfm, toolchain):
     resources = split_resources(ctx)
@@ -95,6 +95,7 @@ def _csharp_test_impl(ctx):
 csharp_test = rule(
     _csharp_test_impl,
     doc = """Compiles a C# executable and runs it as a test.""" + BINARY_OUTPUT_GROUPS_DOC,
+    initializer = target_rid_initializer,
     attrs = CSHARP_BINARY_COMMON_ATTRS,
     test = True,
     toolchains = [
