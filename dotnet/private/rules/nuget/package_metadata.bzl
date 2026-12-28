@@ -4,7 +4,7 @@ These run against the archive `nuget_archive` has already downloaded and
 extracted.
 """
 
-load("//dotnet/private:common.bzl", "nuget_framework_to_tfm")
+load("//dotnet/private:common.bzl", "get_nearest_compatible_target_framework", "nuget_framework_to_tfm")
 load("//dotnet/private:xml.bzl", "xml")
 
 # The key used for dependencies that are not tied to a target framework.
@@ -22,6 +22,30 @@ def _add_dependencies(dependency_groups, framework, element):
         if id and id not in ids:
             ids.append(id)
 
+def _reference_groups(metadata):
+    """The assemblies in `lib` that a project may compile against, by framework.
+
+    A manifest without a <references> element does not narrow them down.
+    """
+    references = xml.child(metadata, "references")
+    groups = {}
+    for (framework, element) in [("", references)] + [
+        (xml.attr(group, "targetFramework"), group)
+        for group in xml.children(references, "group")
+    ]:
+        files = [
+            file.lower()
+            for file in [xml.attr(reference, "file") for reference in xml.children(element, "reference")]
+            if file
+        ]
+        tfm = nuget_framework_to_tfm(framework) if framework else ANY_FRAMEWORK
+
+        # An empty group is meaningful: it says that no assembly is referenced.
+        if tfm != None and (files or element != references):
+            groups[tfm] = groups.get(tfm, []) + files
+
+    return groups
+
 def parse_nuspec(content):
     """Reads the parts of a `.nuspec` manifest that rules_dotnet cares about.
 
@@ -37,6 +61,9 @@ def parse_nuspec(content):
         framework_reference_groups: The shared frameworks the package needs,
           as framework reference names keyed by target framework. Frameworks
           rules_dotnet does not support are dropped.
+        reference_groups: The lower cased file names of the assemblies in
+          `lib` that a project may compile against, keyed by target framework,
+          or by ANY_FRAMEWORK. Empty when the manifest does not limit them.
     """
     package = xml.parse(content)
     if package == None:
@@ -91,7 +118,30 @@ def parse_nuspec(content):
         dependency_groups = dependency_groups,
         framework_reference_groups = framework_reference_groups,
         is_dotnet_tool = _DOTNET_TOOL_PACKAGE_TYPE in package_types,
+        reference_groups = _reference_groups(metadata),
     )
+
+def referenced_libs(libs, reference_groups):
+    """Keeps the assemblies in `lib` that the manifest lets a project reference.
+
+    Args:
+      libs: The assemblies of the package, by target framework.
+      reference_groups: The groups from `parse_nuspec`.
+
+    Returns:
+      The same frameworks, without the assemblies that are only for run time.
+    """
+    referenced = {}
+    for (tfm, files) in libs.items():
+        nearest = get_nearest_compatible_target_framework(tfm, reference_groups.keys())
+        names = reference_groups.get(nearest or ANY_FRAMEWORK)
+        referenced[tfm] = files if names == None else [
+            file
+            for file in files
+            if file.split("/")[-1].lower() in names
+        ]
+
+    return referenced
 
 def parse_framework_list(content):
     """Reads `data/FrameworkList.xml` from a targeting pack.
