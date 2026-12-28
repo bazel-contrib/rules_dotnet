@@ -293,6 +293,32 @@ def _stage_static_web_assets(ctx, out_dir, assembly_name, generated_assets):
 
     return (static_web_assets_info, static_web_files)
 
+def _stage_referenced_programs(ctx, out_dir, assembly_name, reserved):
+    """Links the deps.json of each program in `deps` next to the binary, as MSBuild copies it.
+
+    `WebApplicationFactory` refuses to start a program without it. A program
+    whose deps.json the binary already stages, as one of its `appsetting_files`
+    or content files, is left out: the build sets that one up itself.
+
+    Returns:
+        A dict of the assembly name of each program to its staged deps.json.
+    """
+    taken = {path: True for path in reserved}
+    taken[assembly_name.lower() + ".deps.json"] = True
+    staged = {}
+    for dep in ctx.attr.deps:
+        deps_json = dep[DotnetBinaryInfo].deps_json if DotnetBinaryInfo in dep else None
+        if not deps_json:
+            continue
+        path = deps_json.basename.lower()
+        if path in taken:
+            continue
+        taken[path] = True
+        program = deps_json.basename.removesuffix(".deps.json")
+        staged[program] = ctx.actions.declare_file("{}/{}".format(out_dir, deps_json.basename))
+        ctx.actions.symlink(output = staged[program], target_file = deps_json)
+    return staged
+
 def build_binary(ctx, compile_action, toolchain, runtime_toolchain = None, winexe = False):
     """Builds a .Net binary from a compilation action
 
@@ -348,6 +374,8 @@ def build_binary(ctx, compile_action, toolchain, runtime_toolchain = None, winex
     binary_frameworks = runtime_frameworks(runtime_provider, transitive_runtime_deps)
     check_windows_frameworks(ctx.label, tfm, binary_frameworks, transitively = True)
     reserved = _reserved_paths(dll, runtime_provider, appsetting_files, inherited_content_files)
+    referenced_programs = {} if is_netfx else _stage_referenced_programs(ctx, out_dir, assembly_name, reserved)
+    staged += referenced_programs.values()
 
     # .NET runs the assembly through its host, from the runfiles; .NET
     # Framework runs the executable, with its dependencies beside it.
@@ -427,7 +455,12 @@ def build_binary(ctx, compile_action, toolchain, runtime_toolchain = None, winex
         runtime_provider,
         static_web_assets_info,
         RunEnvironmentInfo(
+            # Without this variable `WebApplicationFactory` takes the program's
+            # content root from a solution file, which the runfiles don't have.
             environment = content_root | {
+                "ASPNETCORE_TEST_CONTENTROOT_" + program.upper().replace(".", "_"): "."
+                for program in referenced_programs
+            } | {
                 key: expand_variables(ctx, expand_locations(ctx, value, ctx.attr.data))
                 for key, value in ctx.attr.envs.items()
             },
