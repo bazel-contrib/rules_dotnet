@@ -279,7 +279,9 @@ Has no effect on .NET.""",
     ),
     "appsetting_files": attr.label_list(
         doc = "Files, such as `appsettings.json`, copied next to the assembly under their file name. " +
-              "Unlike `content_files`, directories are not kept.",
+              "Unlike `content_files`, directories are not kept. `bazel run` and `bazel test` set " +
+              "`DOTNET_CONTENTROOT` to that directory, so that ASP.NET Core and the generic host " +
+              "find them; a value in `envs` wins.",
         allow_files = True,
         default = [],
         allow_empty = True,

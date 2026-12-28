@@ -368,6 +368,13 @@ def build_binary(ctx, compile_action, toolchain, runtime_toolchain = None, winex
     (static_web_assets_info, static_web_files) = _stage_static_web_assets(ctx, out_dir, assembly_name, generated_assets)
     served = [entry.file for entry in static_web_files]
 
+    # A host reads `appsettings.json`, content files and `wwwroot` from its
+    # content root, by default the working directory, which `bazel run` and
+    # `bazel test` set to the root of the runfiles. A relative content root is
+    # resolved against the directory of the assembly, where they are staged.
+    has_content = appsetting_files or runtime_provider.content_files or inherited_content_files or served
+    content_root = {"DOTNET_CONTENTROOT": "."} if has_content and not is_netfx else {}
+
     # Assemblies a tool of ours compiles against from the toolchain rather than
     # from `deps` (`include_host_model_dll`, `include_msbuild_dlls`) are loaded
     # at run time as well.
@@ -420,7 +427,7 @@ def build_binary(ctx, compile_action, toolchain, runtime_toolchain = None, winex
         runtime_provider,
         static_web_assets_info,
         RunEnvironmentInfo(
-            environment = {
+            environment = content_root | {
                 key: expand_variables(ctx, expand_locations(ctx, value, ctx.attr.data))
                 for key, value in ctx.attr.envs.items()
             },
