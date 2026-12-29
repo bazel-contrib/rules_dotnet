@@ -27,10 +27,11 @@ register_rids()
 
 # The RID that rules_dotnet's own tools, such as the compiler worker and the
 # .resx tool, are built for, and the //dotnet:rid of a target that nothing above
-# picks one for and whose target platform has none. Defaults to the RID of the host Bazel runs on; set it when the
-# tools run elsewhere, e.g. with remote execution on another OS, or when the
-# host's RID cannot be worked out. It is read here, in a BUILD file, rather
-# than in a .bzl file, so that the rules do not depend on the host.
+# picks one for and whose target platform has none, or a less specific one, as
+# linux-x64 is to linux-musl-x64. Defaults to the RID of the host Bazel runs on;
+# set it when the tools run elsewhere, e.g. with remote execution on another OS,
+# or when the host's RID cannot be worked out. It is read here, in a BUILD file,
+# rather than in a .bzl file, so that the rules do not depend on the host.
 string_flag(
     name = "host_rid",
     # "" when the host's RID cannot be worked out. The transitions fail if
