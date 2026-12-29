@@ -38,6 +38,7 @@ def _import_library(ctx):
         analyzers_csharp,
         analyzers_fsharp,
         analyzers_vb,
+        interceptors_namespaces,
         _compile_data,
         _framework_files,
         _exports,
@@ -72,6 +73,7 @@ def _import_library(ctx):
         analyzers_csharp = ctx.files.analyzers_csharp,
         analyzers_fsharp = ctx.files.analyzers_fsharp,
         analyzers_vb = ctx.files.analyzers_vb,
+        interceptors_namespaces = ctx.attr.interceptors_namespaces,
         compile_data = ctx.files.typeproviders,
         exports = [],
         transitive_compile_data = depset([]),
@@ -81,6 +83,7 @@ def _import_library(ctx):
         transitive_analyzers_csharp = analyzers_csharp,
         transitive_analyzers_fsharp = analyzers_fsharp,
         transitive_analyzers_vb = analyzers_vb,
+        transitive_interceptors_namespaces = interceptors_namespaces,
         internals_visible_to = [],
     )
 
@@ -189,6 +192,12 @@ Empty for `_content/<library_name>`, MSBuild's default.""",
             allow_files = True,  # [".dll"] currently does not work with empty file groups
             allow_empty = True,
         ),
+        "interceptors_namespaces": attr.string_list(
+            doc = """The namespaces the package's source generators put interceptors in.
+
+A C# target that depends on this import allows them, as with the target's own
+`interceptors_namespaces`.""",
+        ),
         "refs": attr.label_list(
             doc = "The assemblies the compiler references.",
             allow_files = True,  # [".dll"] currently does not work with empty file groups
@@ -272,6 +281,7 @@ def _import_dll(ctx):
         analyzers_csharp = [],
         analyzers_fsharp = [],
         analyzers_vb = [],
+        interceptors_namespaces = [],
         compile_data = [],
         exports = [],
         transitive_compile_data = depset([]),
@@ -281,6 +291,7 @@ def _import_dll(ctx):
         transitive_analyzers_csharp = depset([]),
         transitive_analyzers_fsharp = depset([]),
         transitive_analyzers_vb = depset([]),
+        transitive_interceptors_namespaces = depset([]),
         internals_visible_to = [],
     )
     assembly_runtime_info = DotnetAssemblyRuntimeInfo(

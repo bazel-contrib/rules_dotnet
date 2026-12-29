@@ -34,6 +34,7 @@ load(
     "//dotnet/private/rules/nuget:package_metadata.bzl",
     "parse_dotnet_tool_settings",
     "parse_framework_list_metadata",
+    "parse_interceptors_namespaces",
     "parse_nuspec",
     "parse_package_overrides",
 )
@@ -141,11 +142,13 @@ def _process_group_with_tfm(groups, group_name, file):
 # A package supports a framework when it brings anything for it, assemblies or
 # not. MSBuild props and targets named after the package count, and one that
 # resolves through those simply brings no assemblies.
-def _record_build_compatibility(groups, msbuild_files, file):
+def _process_msbuild_file(groups, msbuild_files, file):
     parts = file.split("/")
 
     if parts[-1].lower() not in msbuild_files:
         return
+
+    groups["msbuild_files"].append(file)
 
     if len(parts) == 2:
         groups["build_compat"]["any"] = True
@@ -419,7 +422,8 @@ def _new_groups():
         # See: https://learn.microsoft.com/en-us/nuget/concepts/msbuild-props-and-targets#framework-specific-build-folder
         # Format: build/<TFM>/ref/<assembly>.dll OR build/<TFM>/lib/<assembly>.dll
         # NB: Only the assemblies are picked up; the MSBuild props and targets
-        #     that packages ship here are not run.
+        #     that packages ship here are not run. Only the interceptors
+        #     namespaces they allow are read.
         "build": {},
         # See: https://github.com/dotnet/sdk/blob/master/documentation/general/tool-nuget-package-format.md
         # Format: tools/<TFM>/any/...
@@ -435,7 +439,10 @@ def _new_groups():
             "any": False,
             "tfms": {},
         },
-        # The files `package_info.bzl` is read from, by kind, or None.
+        # The props and targets NuGet imports into a project that uses the
+        # package. `package_info.bzl` is read from these and from `metadata`,
+        # which has a file, or None, by kind.
+        "msbuild_files": [],
         "metadata": {
             "framework_list": None,
             "nuspec": None,
@@ -475,7 +482,7 @@ def _group_package_files(id, all_files):
             _process_key_and_file(groups, key, file)
 
             if key == "build" or key == "buildTransitive":
-                _record_build_compatibility(groups, msbuild_files, file)
+                _process_msbuild_file(groups, msbuild_files, file)
 
         lower = file.lower()
         kind = metadata_kinds.get(lower)
@@ -517,6 +524,7 @@ def _group_package_files(id, all_files):
         ),
         content_files = groups["contentFiles"]["any"],
         metadata = groups["metadata"],
+        msbuild_files = groups["msbuild_files"],
         static_web_assets = groups["staticwebassets"],
         libs = libs,
         native = native,
@@ -544,6 +552,8 @@ FRAMEWORK_LIST = {framework_list}
 FRAMEWORK_LIST_METADATA = {framework_list_metadata}
 
 FRAMEWORK_REFERENCE_GROUPS = {framework_reference_groups}
+
+INTERCEPTORS_NAMESPACES = {interceptors_namespaces}
 
 TARGETING_PACK_OVERRIDES = {targeting_pack_overrides}
 
@@ -628,6 +638,11 @@ def _write_package_info(ctx, groups, prefix):
             "profiles": metadata.profiles,
         }
 
+    interceptors_namespaces = {}
+    for file in groups.msbuild_files:
+        for namespace in parse_interceptors_namespaces(ctx.read(prefix + file)):
+            interceptors_namespaces[namespace] = None
+
     targeting_pack_overrides = {}
     if files["package_overrides"]:
         targeting_pack_overrides = parse_package_overrides(ctx.read(prefix + files["package_overrides"]))
@@ -643,6 +658,7 @@ def _write_package_info(ctx, groups, prefix):
         framework_list = json.encode(framework_list),
         framework_list_metadata = json.encode(framework_list_metadata),
         framework_reference_groups = json.encode(framework_reference_groups),
+        interceptors_namespaces = json.encode(interceptors_namespaces.keys()),
         targeting_pack_overrides = json.encode(targeting_pack_overrides),
         tools = json.encode(tools),
         static_web_assets_base_path = json.encode(static_web_assets_base_path),

@@ -138,6 +138,7 @@ def nuget_package(
         framework_list = {},
         framework_list_metadata = {},
         framework_reference_groups = {},
+        interceptors_namespaces = [],
         targeting_pack_overrides = {},
         tools = {},
         static_web_assets_base_path = "",
@@ -162,6 +163,8 @@ def nuget_package(
         `analyzer_profiles`.
       framework_reference_groups: The shared frameworks the package needs,
         keyed by target framework.
+      interceptors_namespaces: The namespaces the package's MSBuild files allow
+        interceptors in.
       targeting_pack_overrides: Package versions superseded by a targeting pack.
       tools: Dotnet tool entrypoints, keyed by tool name and target framework.
       static_web_assets_base_path: Where the package's manifest says its static
@@ -180,6 +183,7 @@ def nuget_package(
         framework_list_file_versions = framework_list_metadata.get("file_versions", {}),
         framework_list_profiles = framework_list_metadata.get("profiles", {}),
         framework_references = select(framework_references_by_tfm(framework_reference_groups)),
+        interceptors_namespaces = interceptors_namespaces,
         library_name = library_name,
         libs = ["{}:libs".format(archive)],
         native = ["{}:native".format(archive)],

@@ -456,8 +456,9 @@ def collect_compile_info(name, deps, targeting_pack, exports, strict_deps):
     Returns:
         A tuple of: the reference assemblies to compile against; the public
         reference closure for `transitive_refs`; the common, C#, F# and VB
-        analyzers; the compile data; the targeting pack's reference assemblies;
-        the reference assemblies of `exports`; and `transitive_internals`.
+        analyzers; the interceptors namespaces those need; the compile data; the
+        targeting pack's reference assemblies; the reference assemblies of
+        `exports`; and `transitive_internals`.
     """
     pack = targeting_pack[DotnetTargetingPackInfo] if targeting_pack else None
     superseded = {}
@@ -465,6 +466,7 @@ def collect_compile_info(name, deps, targeting_pack, exports, strict_deps):
     direct_iref = []
     direct_ref = []
     direct_analyzers = {field: [] for field in _ANALYZER_FIELDS}
+    direct_interceptors_namespaces = []
     direct_compile_data = list(pack.compile_data) if pack else []
     direct_internals = []
 
@@ -476,6 +478,7 @@ def collect_compile_info(name, deps, targeting_pack, exports, strict_deps):
             direct_ref.extend(assembly.refs)
             for field in _ANALYZER_FIELDS:
                 direct_analyzers[field].extend(getattr(assembly, field))
+            direct_interceptors_namespaces.extend(assembly.interceptors_namespaces)
             direct_compile_data.extend(assembly.compile_data)
             direct_internals.extend(_internals(assembly))
 
@@ -484,12 +487,14 @@ def collect_compile_info(name, deps, targeting_pack, exports, strict_deps):
     transitive_ref = []
     transitive_ref_depsets = []
     transitive_analyzers = {field: [] for field in _ANALYZER_FIELDS}
+    transitive_interceptors_namespaces = []
     transitive_compile_data = []
     if not strict_deps:
         dep_infos = [dep[DotnetAssemblyCompileInfo] for dep in deps]
         transitive_ref_depsets = [assembly.transitive_refs for assembly in dep_infos]
         for field in _ANALYZER_FIELDS:
             transitive_analyzers[field] = [getattr(assembly, "transitive_" + field) for assembly in dep_infos]
+        transitive_interceptors_namespaces = [assembly.transitive_interceptors_namespaces for assembly in dep_infos]
         transitive_compile_data = [assembly.transitive_compile_data for assembly in dep_infos]
 
         # Of the assemblies the targeting pack provides, the compiler only gets
@@ -536,6 +541,7 @@ def collect_compile_info(name, deps, targeting_pack, exports, strict_deps):
         _resolve_analyzers(direct_analyzers["analyzers_csharp"], transitive_analyzers["analyzers_csharp"]),
         _resolve_analyzers(direct_analyzers["analyzers_fsharp"], transitive_analyzers["analyzers_fsharp"]),
         _resolve_analyzers(direct_analyzers["analyzers_vb"], transitive_analyzers["analyzers_vb"]),
+        depset(direct = direct_interceptors_namespaces, transitive = transitive_interceptors_namespaces),
         depset(direct = direct_compile_data, transitive = transitive_compile_data),
         _pack_reference_assemblies(pack, superseded),
         exports_files,

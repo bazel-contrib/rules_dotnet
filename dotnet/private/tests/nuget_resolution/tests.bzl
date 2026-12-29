@@ -583,6 +583,26 @@ TESTS = [
         expected_refs = ["lib/netstandard2.0/A.dll"],
     ),
     nuget_resolution_test(
+        # `//dotnet/private/tests/interceptors_namespaces` compiles against it.
+        name = "a_package_allows_its_interceptors_namespace",
+        files = [
+            "analyzers/dotnet/cs/Generator.dll",
+            "build/fixture.a_package_allows_its_interceptors_namespace.targets",
+            "lib/netstandard2.0/A.dll",
+        ],
+        contents = {
+            "build/fixture.a_package_allows_its_interceptors_namespace.targets": """<Project>
+  <PropertyGroup>
+    <InterceptorsNamespaces>$(InterceptorsNamespaces);Fixture.Generated</InterceptorsNamespaces>
+  </PropertyGroup>
+</Project>
+""",
+        },
+        expected_analyzers_csharp = ["analyzers/dotnet/cs/Generator.dll"],
+        expected_libs = ["lib/netstandard2.0/A.dll"],
+        expected_refs = ["lib/netstandard2.0/A.dll"],
+    ),
+    nuget_resolution_test(
         name = "a_targeting_pack_declares_its_metadata",
         # No assemblies of its own: what it contributes is the assembly
         # versions it declares and the packages it supersedes.

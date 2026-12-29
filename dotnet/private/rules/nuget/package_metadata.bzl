@@ -213,3 +213,29 @@ def parse_dotnet_tool_settings(content, path):
         }
         for command in xml.children(commands, "Command")
     ]
+
+def parse_interceptors_namespaces(content):
+    """Reads the interceptors namespaces a package's MSBuild file allows.
+
+    A package whose source generator emits interceptors adds their namespace to
+    one of the two properties. Conditions are not evaluated: allowing a namespace
+    that no generator uses changes nothing.
+
+    Args:
+      content: The contents of the `.props` or `.targets` file.
+
+    Returns:
+      The namespaces, without references to other properties.
+    """
+    namespaces = {}
+
+    for name in ["InterceptorsNamespaces", "InterceptorsPreviewNamespaces"]:
+        # A property holds plain text, so its value starts at the last `>`
+        # before its end tag.
+        for before_end_tag in content.split("</%s>" % name)[:-1]:
+            for namespace in before_end_tag.rpartition(">")[2].split(";"):
+                namespace = namespace.strip()
+                if namespace and "$(" not in namespace:
+                    namespaces[namespace] = None
+
+    return namespaces.keys()

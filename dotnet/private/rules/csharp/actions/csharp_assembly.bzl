@@ -245,7 +245,7 @@ def _analyzer_inputs(
         publish_trimmed: Whether a publish trims the target.
         enable_request_delegate_generator: The target's tri-state attribute.
         enable_configuration_binding_generator: The target's tri-state attribute.
-        interceptors_namespaces: The target's `interceptors_namespaces`.
+        interceptors_namespaces: The target's `interceptors_namespaces` and those the dependencies bring.
 
     Returns:
         A struct of the `analyzers`, `analyzers_csharp` and `analyzer_configs` of
@@ -509,6 +509,7 @@ def AssemblyAction(
         analyzers_csharp,
         analyzers_fsharp,
         analyzers_vb,
+        deps_interceptors_namespaces,
         transitive_compile_data,
         framework_files,
         exports_files,
@@ -537,7 +538,7 @@ def AssemblyAction(
         publish_trimmed = publish_trimmed,
         enable_request_delegate_generator = enable_request_delegate_generator,
         enable_configuration_binding_generator = enable_configuration_binding_generator,
-        interceptors_namespaces = interceptors_namespaces,
+        interceptors_namespaces = interceptors_namespaces + deps_interceptors_namespaces.to_list(),
     )
 
     # The sources. `.razor` and `.cshtml` are inputs to a source generator, not
@@ -746,6 +747,7 @@ def AssemblyAction(
         analyzers_csharp = analyzer_assemblies if is_language_specific_analyzer else [],
         analyzers_fsharp = [],
         analyzers_vb = [],
+        interceptors_namespaces = [],
         internals_visible_to = internals_visible_to or [],
         compile_data = compile_data,
         exports = exports_files,
@@ -755,6 +757,7 @@ def AssemblyAction(
         transitive_analyzers_csharp = analyzers_csharp,
         transitive_analyzers_fsharp = analyzers_fsharp,
         transitive_analyzers_vb = analyzers_vb,
+        transitive_interceptors_namespaces = deps_interceptors_namespaces,
         transitive_compile_data = transitive_compile_data,
     ), DotnetAssemblyRuntimeInfo(
         name = assembly_name,
