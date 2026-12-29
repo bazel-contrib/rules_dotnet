@@ -461,8 +461,8 @@ CSHARP_COMMON_ATTRS = dicts.add(
         "interceptors_namespaces": attr.string_list(
             doc = """List of namespaces that are allowed to contain interceptors.
 
-            Mirrors MSBuild's `InterceptorsNamespaces`. The namespaces of the SDK's own generators are
-            already allowed: see `enable_request_delegate_generator` and
+            Mirrors MSBuild's `InterceptorsNamespaces`. The namespaces a NuGet package's build files add to it
+            are already allowed, and so are those of the SDK's own generators: see `enable_request_delegate_generator` and
             `enable_configuration_binding_generator`, and `Microsoft.Extensions.Validation.Generated` for
             .NET 10 and later.
             """,

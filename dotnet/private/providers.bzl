@@ -12,6 +12,7 @@ DotnetAssemblyCompileInfo = provider(
         "analyzers_csharp": "list[File]: C# analyzer dlls",
         "analyzers_fsharp": "list[File]: F# analyzer dlls",
         "analyzers_vb": "list[File]: VB analyzer dlls",
+        "interceptors_namespaces": "list[string]: The namespaces its source generators put interceptors in",
         "internals_visible_to": "list[string]: The assemblies that compile against `irefs` rather than `refs`.",
         "compile_data": "list[File]: Compile data files",
         "exports": "list[File]: The reference assemblies of the target's `exports`, which its dependents compile against as if they were their own dependencies.",
@@ -22,6 +23,7 @@ DotnetAssemblyCompileInfo = provider(
         "transitive_analyzers_csharp": "depset[File]: Transitive C# analyzer dlls. Only used when strict deps are off.",
         "transitive_analyzers_fsharp": "depset[File]: Transitive F# analyzer dlls. Only used when strict deps are off.",
         "transitive_analyzers_vb": "depset[File]: Transitive VB analyzer dlls. Only used when strict deps are off.",
+        "transitive_interceptors_namespaces": "depset[string]: The namespaces the transitive source generators put interceptors in. Only used when strict deps are off.",
     },
 )
 

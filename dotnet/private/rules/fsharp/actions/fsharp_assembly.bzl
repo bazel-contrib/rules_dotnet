@@ -229,6 +229,7 @@ def AssemblyAction(
         analyzers_csharp,
         analyzers_fsharp,
         analyzers_vb,
+        interceptors_namespaces,
         transitive_compile_data,
         framework_files,
         exports_files,
@@ -343,6 +344,7 @@ def AssemblyAction(
         analyzers_csharp = [],
         analyzers_fsharp = [],
         analyzers_vb = [],
+        interceptors_namespaces = [],
         internals_visible_to = internals_visible_to or [],
         compile_data = compile_data,
         exports = exports_files,
@@ -352,6 +354,7 @@ def AssemblyAction(
         transitive_analyzers_csharp = analyzers_csharp,
         transitive_analyzers_fsharp = analyzers_fsharp,
         transitive_analyzers_vb = analyzers_vb,
+        transitive_interceptors_namespaces = interceptors_namespaces,
         transitive_compile_data = transitive_compile_data,
     ), DotnetAssemblyRuntimeInfo(
         name = assembly_name,

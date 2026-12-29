@@ -16,6 +16,7 @@ load(
     "parse_dotnet_tool_settings",
     "parse_framework_list",
     "parse_framework_list_metadata",
+    "parse_interceptors_namespaces",
     "parse_nuspec",
     "parse_package_overrides",
 )
@@ -439,12 +440,35 @@ def _package_files_test_impl(ctx):
 
 _package_files_test = unittest.make(_package_files_test_impl)
 
+def _interceptors_namespaces_test_impl(ctx):
+    env = unittest.begin(ctx)
+
+    asserts.equals(
+        env,
+        ["Fixture.Generated", "Fixture.Other", "Fixture.Preview"],
+        parse_interceptors_namespaces("""<Project>
+  <PropertyGroup Condition="'$(A)' > '1'">
+    <InterceptorsNamespaces />
+    <InterceptorsNamespaces Condition="'$(B)' > '1'">$(InterceptorsNamespaces);Fixture.Generated;
+      Fixture.Other</InterceptorsNamespaces>
+    <InterceptorsPreviewNamespaces>$(InterceptorsPreviewNamespaces);Fixture.Preview;Fixture.Other</InterceptorsPreviewNamespaces>
+  </PropertyGroup>
+</Project>
+"""),
+    )
+    asserts.equals(env, [], parse_interceptors_namespaces("<Project />"))
+
+    return unittest.end(env)
+
+_interceptors_namespaces_test = unittest.make(_interceptors_namespaces_test_impl)
+
 def package_metadata_test_suite(name):
     unittest.suite(
         name,
         _deps_by_tfm_test,
         _framework_references_by_tfm_test,
         _framework_test,
+        _interceptors_namespaces_test,
         _package_files_test,
         _parse_nuspec_test,
         _xml_test,

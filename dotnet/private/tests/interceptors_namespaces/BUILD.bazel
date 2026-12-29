@@ -9,6 +9,7 @@ bzl_library(
     visibility = ["//dotnet:__subpackages__"],
     deps = [
         "//dotnet:defs",
+        "//dotnet/private/rules/nuget:package",
         "//dotnet/private/tests:utils",
         "@bazel_skylib//lib:unittest",
     ],
