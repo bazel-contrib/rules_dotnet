@@ -43,6 +43,7 @@ bzl_library(
         "//dotnet/private:common",
         "//dotnet/private:portable_rids",
         "//dotnet/private/sdk:packs",
+        "//dotnet/private/sdk:rids",
         "@bazel_skylib//lib:dicts",
     ],
 )

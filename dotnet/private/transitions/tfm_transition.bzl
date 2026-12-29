@@ -12,6 +12,7 @@ load(
     "shipped_shared_frameworks",
 )
 load("//dotnet/private/sdk:packs.bzl", "frameworks_key", "resolve_framework_references")
+load("//dotnet/private/sdk:rids.bzl", "RUNTIME_GRAPH")
 load(
     "//dotnet/private/transitions:common.bzl",
     "ALL_SHARED_FRAMEWORKS",
@@ -28,6 +29,33 @@ load(
     "host_rid",
     "rid_compatability_transition_outputs",
 )
+
+# The transition cannot see the constraints of the target platform, so an
+# attribute hands them over as a RID.
+_TARGET_RIDS = {
+    Label("//dotnet/private:linux-arm64"): "linux-arm64",
+    Label("//dotnet/private:linux-x64"): "linux-x64",
+    Label("//dotnet/private:osx-arm64"): "osx-arm64",
+    Label("//dotnet/private:osx-x64"): "osx-x64",
+    Label("//dotnet/private:windows-arm64"): "win-arm64",
+    Label("//dotnet/private:windows-x64"): "win-x64",
+}
+
+TARGET_RID = select(_TARGET_RIDS)
+
+def target_rid_initializer(**_kwargs):
+    """The initializer of the rules whose targets default to the RID of the platform they are built for."""
+    return {"target_platform_rid": select(_TARGET_RIDS | {"//conditions:default": ""})}
+
+def _default_rid(settings, target_platform_rid):
+    """The RID of a target that nothing above it picks one for.
+
+    That of the target platform, unless the host's is a more specific one it
+    covers: platforms cannot tell linux-musl-x64 from linux-x64.
+    """
+    if target_platform_rid and target_platform_rid not in RUNTIME_GRAPH.get(settings[HOST_RID], []):
+        return target_platform_rid
+    return host_rid(settings)
 
 def _ready_to_run(settings, attr, transitioned_tfm, runtime_identifier):
     """The ReadyToRun settings a target passes down.
@@ -99,7 +127,7 @@ def _impl(settings, attr):
             runtime_identifier = netframework_runtime_identifier(runtime_identifier)
     elif runtime_identifier == "base":
         # Nothing above this target picked one.
-        runtime_identifier = host_rid(settings)
+        runtime_identifier = _default_rid(settings, getattr(attr, "target_platform_rid", ""))
 
         # .NET Framework only runs on Windows, whatever platform builds it.
         if is_netframework(transitioned_tfm):

@@ -133,6 +133,9 @@ COMMON_ATTRS = {
         mandatory = True,
         allow_empty = False,
     ),
+    "target_platform_rid": attr.string(
+        doc = "Set by the rule: the runtime identifier of the target platform, which the target is built for unless a consumer or `//dotnet:rid` picks another.",
+    ),
     "project_sdk": attr.string(
         doc = "The MSBuild project SDK the target is built like: `default` (`Microsoft.NET.Sdk`), " +
               "`web` (ASP.NET Core), `razor` (a Razor class library) or `blazorwasm` (Blazor WebAssembly). " +

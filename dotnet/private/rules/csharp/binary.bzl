@@ -23,7 +23,7 @@ load("//dotnet/private/rules/content_files:content_files.bzl", "resolve_content_
 load("//dotnet/private/rules/csharp/actions:csharp_assembly.bzl", "AssemblyAction")
 load("//dotnet/private/sdk:packs.bzl", "BOOTSTRAP_PACKS", "resolve_framework_references")
 load("//dotnet/private/transitions:bootstrap_tool_transition.bzl", "bootstrap_tool_transition")
-load("//dotnet/private/transitions:tfm_transition.bzl", "tfm_transition")
+load("//dotnet/private/transitions:tfm_transition.bzl", "target_rid_initializer", "tfm_transition")
 
 def _compile_action(ctx, tfm, toolchain):
     resources = split_resources(ctx)
@@ -144,6 +144,7 @@ _BINARY_ATTRS = dicts.add(
 csharp_binary = rule(
     _binary_impl,
     doc = """Compiles a C# executable.""" + BINARY_OUTPUT_GROUPS_DOC,
+    initializer = target_rid_initializer,
     attrs = _BINARY_ATTRS,
     executable = True,
     toolchains = [

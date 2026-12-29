@@ -2,11 +2,16 @@
 
 The flag's default is the only place that reads the host's constraints, so the
 rules' implementations do not depend on the host. Which RID they pick still
-does, through the flag's value.
+does, through the flag's value. A .NET target is built for the target platform
+instead, where that has a RID, unless the host's is a more specific one.
 """
 
 load("@bazel_skylib//lib:unittest.bzl", "analysistest", "asserts")
 load("@bazel_skylib//rules:common_settings.bzl", "BuildSettingInfo")
+load("//dotnet:defs.bzl", "csharp_binary")
+
+# buildifier: disable=bzl-visibility
+load("//dotnet/private:providers.bzl", "DotnetBinaryInfo")
 
 # buildifier: disable=bzl-visibility
 load("//dotnet/private/transitions:bootstrap_tool_transition.bzl", "bootstrap_tool_transition")
@@ -49,8 +54,32 @@ def _host_rid_test_impl(ctx):
 
 _host_rid_test = analysistest.make(_host_rid_test_impl, config_settings = _OTHER_HOST)
 
+def _binary_rid_test_impl(ctx):
+    env = analysistest.begin(ctx)
+    binary = analysistest.target_under_test(env)[DotnetBinaryInfo]
+    asserts.equals(env, ctx.attr.rid, binary.runtime_pack_info.runtime_identifier)
+    return analysistest.end(env)
+
+def _make_binary_rid_test(platform):
+    return analysistest.make(
+        _binary_rid_test_impl,
+        attrs = {"rid": attr.string(mandatory = True)},
+        config_settings = _OTHER_HOST | {
+            "//command_line_option:platforms": [str(platform)],
+        },
+    )
+
+_target_platform_rid_test = _make_binary_rid_test(Label("//dotnet/private/tests/publish:linux_arm64"))
+
+# The host's RID is a more specific one of this platform.
+_specific_host_rid_test = _make_binary_rid_test(Label("//dotnet/private/tests/publish:linux_x86_64"))
+
 def host_rid_test_suite(name):
-    """Checks that a target with no RID and a bootstrap tool both get the RID //dotnet:host_rid is set to.
+    """Checks which targets get the RID //dotnet:host_rid is set to.
+
+    A target that names no platform and a bootstrap tool do. A binary gets the
+    RID of the platform it is built for, unless the host's is a more specific
+    one of that platform.
 
     Args:
         name: The name of the test suite.
@@ -73,10 +102,28 @@ def host_rid_test_suite(name):
         name = "bootstrap_tool_transition_test",
         target_under_test = ":bootstrap_probe",
     )
+    csharp_binary(
+        name = "platform_app",
+        srcs = ["Main.cs"],
+        target_frameworks = ["net8.0"],
+        tags = ["manual"],
+    )
+    _target_platform_rid_test(
+        name = "target_platform_rid_test",
+        rid = "linux-arm64",
+        target_under_test = ":platform_app",
+    )
+    _specific_host_rid_test(
+        name = "specific_host_rid_test",
+        rid = _OTHER_HOST_RID,
+        target_under_test = ":platform_app",
+    )
     native.test_suite(
         name = name,
         tests = [
             ":bootstrap_tool_transition_test",
+            ":specific_host_rid_test",
+            ":target_platform_rid_test",
             ":tfm_transition_test",
         ],
     )
