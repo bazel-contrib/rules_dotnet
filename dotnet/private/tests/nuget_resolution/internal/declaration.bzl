@@ -20,6 +20,7 @@ def nuget_resolution_test(
         target_framework = None,
         runtime_identifier = None,
         contents = {},
+        references = "",
         expected_refs = [],
         expected_libs = [],
         expected_native = [],
@@ -47,6 +48,7 @@ def nuget_resolution_test(
       target_framework: The framework being built. Defaults to net8.0.
       runtime_identifier: The RID being built. Defaults to linux-x64.
       contents: Contents for the files that are parsed rather than listed.
+      references: The <references> element of the package's manifest.
       expected_refs: The assemblies the compiler references.
       expected_libs: The assemblies that end up next to the binary.
       expected_native: The native libraries that end up next to the binary.
@@ -175,6 +177,7 @@ def nuget_resolution_test(
         target_framework = target_framework or _DEFAULT_TFM,
         runtime_identifier = runtime_identifier or _DEFAULT_RID,
         contents = contents,
+        references = references,
         expected_refs = expected_refs,
         expected_libs = expected_libs,
         expected_native = expected_native,

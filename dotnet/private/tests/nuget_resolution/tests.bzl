@@ -430,6 +430,42 @@ TESTS = [
         ],
     ),
     nuget_resolution_test(
+        name = "the_manifest_does_not_hide_type_providers",
+        files = [
+            "lib/netstandard2.0/A.dll",
+            "lib/netstandard2.0/B.dll",
+            "typeproviders/fsharp41/netstandard2.0/TP.dll",
+        ],
+        references = """<references><reference file="A.dll" /></references>""",
+        expected_libs = [
+            "lib/netstandard2.0/A.dll",
+            "lib/netstandard2.0/B.dll",
+            "typeproviders/fsharp41/netstandard2.0/TP.dll",
+        ],
+        expected_refs = [
+            "lib/netstandard2.0/A.dll",
+            "typeproviders/fsharp41/netstandard2.0/TP.dll",
+        ],
+    ),
+    nuget_resolution_test(
+        name = "the_reference_group_follows_the_framework_being_built",
+        # NuGet picks the folder and the group for the project's framework, so a
+        # group can be nearer than the folder that is used.
+        files = [
+            "lib/netstandard2.0/A.dll",
+            "lib/netstandard2.0/B.dll",
+        ],
+        references = """<references>
+      <group targetFramework=".NETStandard2.0"><reference file="A.dll" /></group>
+      <group targetFramework="net7.0"><reference file="B.dll" /></group>
+    </references>""",
+        expected_libs = [
+            "lib/netstandard2.0/A.dll",
+            "lib/netstandard2.0/B.dll",
+        ],
+        expected_refs = ["lib/netstandard2.0/B.dll"],
+    ),
+    nuget_resolution_test(
         name = "satellite_assemblies_are_their_own_group",
         files = [
             "lib/netstandard2.0/A.dll",

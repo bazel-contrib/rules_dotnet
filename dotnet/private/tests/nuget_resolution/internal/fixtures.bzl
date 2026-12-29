@@ -20,6 +20,7 @@ _NUSPEC = """<?xml version="1.0" encoding="utf-8"?>
     <version>{version}</version>
     <description>fixture</description>
     <authors>fixture</authors>
+    {references}
   </metadata>
 </package>
 """
@@ -37,7 +38,7 @@ def _nuget_fixtures_impl(ctx):
         nupkg = ("%s.%s.nupkg" % (id, version)).lower()
         prefix = "%s/" % test.name
 
-        ctx.file(prefix + nuspec, _NUSPEC.format(id = id, version = version))
+        ctx.file(prefix + nuspec, _NUSPEC.format(id = id, references = test.references, version = version))
         ctx.file(prefix + nupkg, "")
 
         for file in test.files:

@@ -4,7 +4,7 @@ These run against the archive `nuget_archive` has already downloaded and
 extracted.
 """
 
-load("//dotnet/private:common.bzl", "get_nearest_compatible_target_framework", "nuget_framework_to_tfm")
+load("//dotnet/private:common.bzl", "FRAMEWORK_COMPATIBILITY", "get_nearest_compatible_target_framework", "nuget_framework_to_tfm")
 load("//dotnet/private:xml.bzl", "xml")
 
 # The key used for dependencies that are not tied to a target framework.
@@ -122,26 +122,44 @@ def parse_nuspec(content):
     )
 
 def referenced_libs(libs, reference_groups):
-    """Keeps the assemblies in `lib` that the manifest lets a project reference.
+    """Keeps the assemblies that the manifest lets a project reference.
+
+    NuGet picks the folder and the reference group for the framework of the
+    project, each on its own. So a framework can need an entry of its own although
+    the package has no folder for it.
 
     Args:
       libs: The assemblies of the package, by target framework.
       reference_groups: The groups from `parse_nuspec`.
 
     Returns:
-      The same frameworks, without the assemblies that are only for run time.
+      The assemblies to compile against, by target framework.
     """
+    if not reference_groups:
+        return libs
+
     referenced = {}
-    for (tfm, files) in libs.items():
-        nearest = get_nearest_compatible_target_framework(tfm, reference_groups.keys())
-        names = reference_groups.get(nearest or ANY_FRAMEWORK)
-        referenced[tfm] = files if names == None else [
+    differs = False
+    for tfm in FRAMEWORK_COMPATIBILITY:
+        folder = get_nearest_compatible_target_framework(tfm, libs)
+        if folder == None:
+            continue
+
+        group = get_nearest_compatible_target_framework(tfm, reference_groups)
+        names = reference_groups.get(group or ANY_FRAMEWORK)
+
+        # The manifest only names assemblies in `lib`, not type providers.
+        referenced[tfm] = libs[folder] if names == None else [
             file
-            for file in files
-            if file.split("/")[-1].lower() in names
+            for file in libs[folder]
+            if not file.startswith("lib/") or file.split("/")[-1].lower() in names
         ]
 
-    return referenced
+        # A framework comes after the ones it is compatible with, so its folder
+        # is already there.
+        differs = differs or referenced[tfm] != referenced[folder]
+
+    return referenced if differs else {tfm: referenced[tfm] for tfm in libs}
 
 def parse_framework_list(content):
     """Reads `data/FrameworkList.xml` from a targeting pack.

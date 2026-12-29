@@ -324,6 +324,35 @@ def _referenced_libs_test_impl(ctx):
         referenced_libs({"net8.0": ["lib/net8.0/a.dll"]}, {}),
         "a manifest without references does not limit them",
     )
+    asserts.equals(
+        env,
+        {"netstandard2.0": ["lib/netstandard2.0/a.dll", "typeproviders/fsharp41/netstandard2.0/tp.dll"]},
+        referenced_libs(
+            {"netstandard2.0": [
+                "lib/netstandard2.0/a.dll",
+                "lib/netstandard2.0/b.dll",
+                "typeproviders/fsharp41/netstandard2.0/tp.dll",
+            ]},
+            {"": ["a.dll"]},
+        ),
+        "type providers are not in lib, so the manifest does not limit them",
+    )
+
+    # A folder's framework does not decide which group its consumers get.
+    actual = referenced_libs(
+        {"netstandard2.0": ["lib/netstandard2.0/a.dll", "lib/netstandard2.0/b.dll"]},
+        {"net462": [], "net8.0": ["b.dll"], "netstandard2.0": ["a.dll"]},
+    )
+    for (tfm, expected) in {
+        "net461": ["lib/netstandard2.0/a.dll"],
+        "net48": [],
+        "net6.0": ["lib/netstandard2.0/a.dll"],
+        "net8.0": ["lib/netstandard2.0/b.dll"],
+        "net9.0-windows": ["lib/netstandard2.0/b.dll"],
+        "netstandard2.1": ["lib/netstandard2.0/a.dll"],
+    }.items():
+        asserts.equals(env, expected, actual[tfm], tfm)
+    asserts.false(env, "net45" in actual, "net45 cannot use netstandard2.0")
 
     return unittest.end(env)
 
