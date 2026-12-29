@@ -36,6 +36,7 @@ load(
     "parse_framework_list_metadata",
     "parse_nuspec",
     "parse_package_overrides",
+    "referenced_libs",
 )
 load("//dotnet/private/sdk:frameworks.bzl", "framework_platform", "normalize_platform_framework")
 load(
@@ -595,7 +596,7 @@ def _dotnet_tools(ctx, tool_files, prefix):
 
     return tools
 
-def _write_package_info(ctx, groups, prefix):
+def _write_package_info(ctx, groups, nuspec, prefix):
     """Writes the package metadata that the hub repository loads.
 
     Reading it here keeps the work lazy: a package nothing depends on is never
@@ -607,8 +608,7 @@ def _write_package_info(ctx, groups, prefix):
     framework_reference_groups = {}
     tools = {}
 
-    if files["nuspec"]:
-        nuspec = parse_nuspec(ctx.read(prefix + files["nuspec"]))
+    if nuspec:
         dependency_groups = nuspec.dependency_groups
         framework_reference_groups = nuspec.framework_reference_groups
 
@@ -751,11 +751,12 @@ exports_files(glob(["**"]))
 
 """.format(Label("//dotnet/private/rules/nuget:nuget_archive.bzl"))
 
-def _render_build_file(groups, all_files, nupkg_name):
+def _render_build_file(groups, reference_groups, all_files, nupkg_name):
     """Renders the BUILD file that exposes each group of a package's files.
 
     Args:
       groups: The package's files, from `_group_package_files`.
+      reference_groups: The groups from `parse_nuspec`.
       all_files: Every file in the package.
       nupkg_name: The name of the `.nupkg` in the package.
 
@@ -774,7 +775,7 @@ def _render_build_file(groups, all_files, nupkg_name):
             _create_ref_select(
                 "refs_package",
                 groups.refs,
-                groups.libs,
+                referenced_libs(groups.libs, reference_groups),
                 groups.build_compat_tfms,
                 groups.compatible_with_anything,
             ),
@@ -815,8 +816,16 @@ def _write_repository(ctx, id, nupkg_name, all_files, prefix = ""):
     """
     groups = _group_package_files(id, all_files)
 
-    _write_package_info(ctx, groups, prefix)
-    ctx.file(prefix + "BUILD.bazel", _render_build_file(groups, all_files, nupkg_name))
+    nuspec_file = groups.metadata["nuspec"]
+    nuspec = parse_nuspec(ctx.read(prefix + nuspec_file)) if nuspec_file else None
+
+    _write_package_info(ctx, groups, nuspec, prefix)
+    ctx.file(prefix + "BUILD.bazel", _render_build_file(
+        groups,
+        nuspec.reference_groups if nuspec else {},
+        all_files,
+        nupkg_name,
+    ))
 
 def _auth(netrc, urls):
     return use_netrc(netrc, urls, {

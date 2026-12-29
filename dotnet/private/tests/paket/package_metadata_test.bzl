@@ -18,6 +18,7 @@ load(
     "parse_framework_list_metadata",
     "parse_nuspec",
     "parse_package_overrides",
+    "referenced_libs",
 )
 
 _NUSPEC = """\
@@ -78,6 +79,35 @@ _FRAMEWORK_REFERENCES_NUSPEC = """\
         <frameworkReference name="Microsoft.Android" />
       </group>
     </frameworkReferences>
+  </metadata>
+</package>
+"""
+
+_REFERENCES_NUSPEC = """\
+<package>
+  <metadata>
+    <id>xunit.extensibility.core</id>
+    <references>
+      <group>
+        <reference file="xunit.core.dll" />
+      </group>
+      <group targetFramework=".NETStandard2.0">
+        <reference file="Xunit.Core.dll" />
+        <reference file="xunit.assert.dll" />
+      </group>
+      <group targetFramework="net8.0" />
+    </references>
+  </metadata>
+</package>
+"""
+
+_LEGACY_REFERENCES_NUSPEC = """\
+<package>
+  <metadata>
+    <id>Legacy</id>
+    <references>
+      <reference file="Legacy.dll" />
+    </references>
   </metadata>
 </package>
 """
@@ -253,6 +283,80 @@ def _parse_nuspec_test_impl(ctx):
     return unittest.end(env)
 
 _parse_nuspec_test = unittest.make(_parse_nuspec_test_impl)
+
+def _referenced_libs_test_impl(ctx):
+    env = unittest.begin(ctx)
+    references = parse_nuspec(_REFERENCES_NUSPEC).reference_groups
+
+    asserts.equals(
+        env,
+        {
+            "": ["xunit.core.dll"],
+            "net8.0": [],
+            "netstandard2.0": ["xunit.core.dll", "xunit.assert.dll"],
+        },
+        references,
+        "an empty group is kept, as it lets a project reference nothing",
+    )
+    asserts.equals(env, {"": ["legacy.dll"]}, parse_nuspec(_LEGACY_REFERENCES_NUSPEC).reference_groups)
+    asserts.equals(env, {}, parse_nuspec(_NUSPEC).reference_groups)
+
+    asserts.equals(
+        env,
+        {
+            "net452": ["lib/net452/xunit.core.dll"],
+            "net6.0": ["lib/net6.0/xunit.core.dll", "lib/net6.0/xunit.assert.dll"],
+            "net8.0": [],
+        },
+        referenced_libs(
+            {
+                "net452": ["lib/net452/xunit.core.dll", "lib/net452/xunit.runner.dll"],
+                "net6.0": ["lib/net6.0/xunit.core.dll", "lib/net6.0/xunit.assert.dll", "lib/net6.0/xunit.runner.dll"],
+                "net8.0": ["lib/net8.0/xunit.core.dll"],
+            },
+            references,
+        ),
+        "the nearest group decides, then the one for every framework",
+    )
+    asserts.equals(
+        env,
+        {"net8.0": ["lib/net8.0/a.dll"]},
+        referenced_libs({"net8.0": ["lib/net8.0/a.dll"]}, {}),
+        "a manifest without references does not limit them",
+    )
+    asserts.equals(
+        env,
+        {"netstandard2.0": ["lib/netstandard2.0/a.dll", "typeproviders/fsharp41/netstandard2.0/tp.dll"]},
+        referenced_libs(
+            {"netstandard2.0": [
+                "lib/netstandard2.0/a.dll",
+                "lib/netstandard2.0/b.dll",
+                "typeproviders/fsharp41/netstandard2.0/tp.dll",
+            ]},
+            {"": ["a.dll"]},
+        ),
+        "type providers are not in lib, so the manifest does not limit them",
+    )
+
+    # A folder's framework does not decide which group its consumers get.
+    actual = referenced_libs(
+        {"netstandard2.0": ["lib/netstandard2.0/a.dll", "lib/netstandard2.0/b.dll"]},
+        {"net462": [], "net8.0": ["b.dll"], "netstandard2.0": ["a.dll"]},
+    )
+    for (tfm, expected) in {
+        "net461": ["lib/netstandard2.0/a.dll"],
+        "net48": [],
+        "net6.0": ["lib/netstandard2.0/a.dll"],
+        "net8.0": ["lib/netstandard2.0/b.dll"],
+        "net9.0-windows": ["lib/netstandard2.0/b.dll"],
+        "netstandard2.1": ["lib/netstandard2.0/a.dll"],
+    }.items():
+        asserts.equals(env, expected, actual[tfm], tfm)
+    asserts.false(env, "net45" in actual, "net45 cannot use netstandard2.0")
+
+    return unittest.end(env)
+
+_referenced_libs_test = unittest.make(_referenced_libs_test_impl)
 
 def _selected(env, deps, tfm):
     """What a select over `deps` gives a configuration for `tfm`, as Bazel picks it.
@@ -447,5 +551,6 @@ def package_metadata_test_suite(name):
         _framework_test,
         _package_files_test,
         _parse_nuspec_test,
+        _referenced_libs_test,
         _xml_test,
     )
