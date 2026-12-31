@@ -1,0 +1,67 @@
+load("//dotnet:defs.bzl", "csharp_binary", "csharp_library", "csharp_test", "dotnet_content_files")
+
+csharp_binary(
+    name = "app",
+    srcs = ["App.cs"],
+    out = "Referenced.App",
+    target_frameworks = ["net8.0"],
+)
+
+# The names of the tests are short because the path of a launcher in its runfiles
+# has them four times, and Windows limits that path to 259 characters.
+csharp_test(
+    name = "adds_files",
+    srcs = ["Test.cs"],
+    target_frameworks = ["net8.0"],
+    deps = [":app"],
+)
+
+# Tests that already stage the deps.json themselves keep building. They set the
+# content root as well, because the rules leave such a program alone.
+filegroup(
+    name = "app_deps_json",
+    srcs = [":app"],
+    output_group = "deps_json",
+)
+
+csharp_test(
+    name = "in_settings",
+    srcs = ["Test.cs"],
+    appsetting_files = [":app_deps_json"],
+    envs = {"ASPNETCORE_TEST_CONTENTROOT_REFERENCED_APP": "."},
+    target_frameworks = ["net8.0"],
+    deps = [":app"],
+)
+
+dotnet_content_files(
+    name = "app_deps_json_content",
+    srcs = [":app_deps_json"],
+    strip_prefix = "app/net8.0",
+)
+
+csharp_test(
+    name = "in_content",
+    srcs = ["Test.cs"],
+    content_files = [":app_deps_json_content"],
+    envs = {"ASPNETCORE_TEST_CONTENTROOT_REFERENCED_APP": "."},
+    target_frameworks = ["net8.0"],
+    deps = [":app"],
+)
+
+csharp_library(
+    name = "with_app_deps_json",
+    srcs = ["Library.cs"],
+    content_files = [":app_deps_json_content"],
+    target_frameworks = ["net8.0"],
+)
+
+csharp_test(
+    name = "in_library",
+    srcs = ["Test.cs"],
+    envs = {"ASPNETCORE_TEST_CONTENTROOT_REFERENCED_APP": "."},
+    target_frameworks = ["net8.0"],
+    deps = [
+        ":app",
+        ":with_app_deps_json",
+    ],
+)

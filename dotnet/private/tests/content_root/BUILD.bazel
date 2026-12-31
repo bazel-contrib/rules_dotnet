@@ -1,0 +1,21 @@
+load("//dotnet:defs.bzl", "csharp_test")
+
+csharp_test(
+    name = "beside_assembly",
+    srcs = ["Program.cs"],
+    appsetting_files = ["appsettings.json"],
+    args = ["assembly"],
+    project_sdk = "web",
+    target_frameworks = ["net10.0"],
+)
+
+csharp_test(
+    name = "envs_win",
+    srcs = ["Program.cs"],
+    appsetting_files = ["appsettings.json"],
+    args = ["config"],
+    content_files = ["config/appsettings.json"],
+    envs = {"DOTNET_CONTENTROOT": "config"},
+    project_sdk = "web",
+    target_frameworks = ["net10.0"],
+)
