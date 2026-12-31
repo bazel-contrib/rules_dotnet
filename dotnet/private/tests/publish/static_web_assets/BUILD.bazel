@@ -8,7 +8,10 @@ load(
 
 csharp_binary(
     name = "app_to_publish",
-    srcs = ["Program.cs"],
+    srcs = [
+        "Page.razor",
+        "Program.cs",
+    ],
     project_sdk = "web",
     static_web_assets = glob(["wwwroot/**"]),
     target_frameworks = ["net10.0"],

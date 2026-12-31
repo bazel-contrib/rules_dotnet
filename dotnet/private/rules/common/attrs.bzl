@@ -4,7 +4,7 @@ load("@bazel_skylib//lib:dicts.bzl", "dicts")
 load("//dotnet/private:providers.bzl", "DotnetAssemblyCompileInfo", "DotnetAssemblyRuntimeInfo")
 load("//dotnet/private/rules/common:static_web_assets.bzl", "STATIC_WEB_ASSETS_ATTRS")
 load("//dotnet/private/rules/ready_to_run:ready_to_run.bzl", "READY_TO_RUN_ATTRS")
-load("//dotnet/private/sdk:packs.bzl", "USER_PACKS", "USER_PROJECT_SDKS")
+load("//dotnet/private/sdk:packs.bzl", "USER_PACKS", "USER_PROJECT_SDKS", "WEB_SDK")
 load("//dotnet/private/sdk/apphost_packs:apphost_pack_transition.bzl", "apphost_pack_transition")
 load("//dotnet/private/sdk/runtime_packs:runtime_pack_transition.bzl", "runtime_pack_transition")
 load("//dotnet/private/sdk/targeting_packs:targeting_pack_transition.bzl", "targeting_pack_transition")
@@ -527,10 +527,19 @@ CSHARP_LIBRARY_COMMON_ATTRS = dicts.add(
     },
 )
 
+def _web_framework_assets(project_sdk):
+    return Label("//dotnet/private:web_framework_assets") if project_sdk == WEB_SDK else None
+
 # These are attributes that are common across all the binary C# rules
 CSHARP_BINARY_COMMON_ATTRS = dicts.add(
     CSHARP_COMMON_ATTRS,
     BINARY_COMMON_ATTRS,
+    {
+        "_web_framework_assets": attr.label(
+            default = _web_framework_assets,
+            allow_files = True,
+        ),
+    },
 )
 
 # These are attributes that are common across all the binary/library/test F# rules

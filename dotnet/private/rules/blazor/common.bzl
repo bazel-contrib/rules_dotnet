@@ -393,7 +393,7 @@ ASSEMBLE_ATTRS = dicts.add(STATIC_WEB_ASSETS_ATTRS, {
     ),
     # Where the starter script comes from before .NET 11.
     "_internal_assets": attr.label(
-        default = "//dotnet/private:internal_assets",
+        default = "//dotnet/private:wasm_starter_assets",
         allow_files = True,
         cfg = wasm_pack_transition,
     ),

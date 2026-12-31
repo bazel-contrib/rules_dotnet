@@ -1,0 +1,29 @@
+load("//dotnet:defs.bzl", "csharp_binary", "csharp_test")
+
+# The Blazor scripts of the two frameworks differ.
+[
+    csharp_binary(
+        name = name,
+        srcs = [
+            "App.cs",
+            "Page.razor",
+        ],
+        project_sdk = "web",
+        target_frameworks = [tfm],
+    )
+    for (name, tfm) in {
+        "app10": "net10.0",
+        "app11": "net11.0",
+    }.items()
+]
+
+csharp_test(
+    name = "two_frameworks",
+    srcs = ["Program.cs"],
+    static_web_assets = ["wwwroot/app.css"],
+    target_frameworks = ["net11.0"],
+    deps = [
+        ":app10",
+        ":app11",
+    ],
+)

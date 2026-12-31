@@ -216,6 +216,33 @@ filegroup(
     }.items()
 ]
 
+# From .NET 11 `blazor.webassembly.js` is in another package. The branch for
+# .NET 11 is needed because it also matches `tfm_net10.0`.
+alias(
+    name = "wasm_starter_assets",
+    actual = select({
+        "//dotnet:tfm_net10.0": ":internal_assets",
+        "//dotnet:tfm_net11.0": ":no_pack",
+        "//conditions:default": ":no_pack",
+    }),
+    tags = ["manual"],
+    visibility = ["//dotnet:__subpackages__"],
+)
+
+# The Blazor scripts of a web application. Before .NET 10 the ASP.NET Core
+# runtime serves them itself.
+alias(
+    name = "web_framework_assets",
+    actual = select(
+        {
+            "//dotnet:tfm_" + tfm: ":internal_assets"
+            for tfm in wasm_pack_tfms()
+        } | {"//conditions:default": ":no_pack"},
+    ),
+    tags = ["manual"],
+    visibility = ["//dotnet:__subpackages__"],
+)
+
 # The tools that run on the SDK's runtime, whatever the framework, so from its
 # own band, as the SDK bundles them.
 [
