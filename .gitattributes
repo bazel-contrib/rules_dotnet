@@ -1,0 +1,3 @@
+# With LF line endings, cmd.exe can jump to the wrong line for a label.
+*.bat text eol=crlf
+*.bat.tpl text eol=crlf
