@@ -202,6 +202,20 @@ def _testonly_test(name):
 def _testonly_test_impl(env, target):
     env.expect.that_target(target).action_named("BlazorWasmAssemble")
 
+def _dev_server_runtime_test(name):
+    _app(name + "_app", [])
+    analysis_test(
+        name = name,
+        impl = _dev_server_runtime_test_impl,
+        target = name + "_app",
+    )
+
+def _dev_server_runtime_test_impl(env, target):
+    # With only the `dotnet` executable, a copy of the runfiles cannot start.
+    runfiles = env.expect.that_target(target).runfiles()
+    for directory in ["/host/fxr/", "/shared/Microsoft.NETCore.App/", "/shared/Microsoft.AspNetCore.App/"]:
+        runfiles.contains_predicate(matching.str_matches("*" + directory + "*"))
+
 def blazor_wasm_test_suite(name):
     test_suite(
         name = name,
@@ -214,5 +228,6 @@ def blazor_wasm_test_suite(name):
             _symbols_of_shipped_assemblies_test,
             _default_root_namespace_test,
             _testonly_test,
+            _dev_server_runtime_test,
         ],
     )

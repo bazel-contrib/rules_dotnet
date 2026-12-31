@@ -63,7 +63,7 @@ def devserver_launcher(ctx, site):
         files = [site.wwwroot, manifest, application],
         transitive_files = depset(transitive = [
             ctx.attr._devserver.files,
-            toolchain.runtime.files,
+            toolchain.dotnetinfo.runtime_files,
             icu_files(toolchain),
         ]),
     ).merge(
