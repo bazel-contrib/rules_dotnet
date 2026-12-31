@@ -1,12 +1,26 @@
 load(
     "//dotnet:defs.bzl",
+    "csharp_binary",
     "csharp_nunit_test",
+)
+
+csharp_binary(
+    name = "print_data_file",
+    srcs = ["PrintDataFile.cs"],
+    data = ["nested_folder/data-file"],
+    target_frameworks = ["net6.0"],
+    deps = [
+        "//tools/runfiles",
+    ],
 )
 
 csharp_nunit_test(
     name = "runfiles_test",
     srcs = ["RunfilesTest.cs"],
-    data = ["nested_folder/data-file"],
+    data = [
+        "nested_folder/data-file",
+        ":print_data_file",
+    ],
     target_frameworks = ["net6.0"],
     deps = [
         "//tools/runfiles",
