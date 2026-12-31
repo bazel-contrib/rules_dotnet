@@ -11,9 +11,8 @@ patch a band is at is left to the SDK in use, the way the SDK picks the packs it
 bundles. See `pack_bands`.
 
 That includes the releases declared ahead of time, which are taken to need what
-the newest release in `_PACKS_SINCE` and `_PACKS_DROPPED` does. An SDK only knows
-the bands up to its own, so the others have no version until an SDK that knows
-them is registered.
+the newest release in `_PACKS_SINCE` does. An SDK only knows the bands up to its
+own, so the others have no version until an SDK that knows them is registered.
 """
 
 load("//dotnet/private/sdk:frameworks.bzl", "SDK_NETCOREAPP_FRAMEWORKS")
@@ -85,14 +84,6 @@ _PACKS_SINCE = [
     (10, ["wasm", "wasm_sdk", "illink", "internal_assets", "devserver"]),
 ]
 
-# The packs a band from .NET 6 onwards no longer needs, by the major release
-# that stopped needing them.
-_PACKS_DROPPED = [
-    # .NET 11 serves `blazor.webassembly.js` from the application's own
-    # Microsoft.AspNetCore.Components.WebAssembly package.
-    (11, ["internal_assets"]),
-]
-
 def _major(tfm):
     return int(tfm[len("net"):].split(".")[0])
 
@@ -124,11 +115,6 @@ def _sdk_band(tfm, version):
         if _major(tfm) >= major:
             for pack in packs:
                 band[pack] = version
-
-    for (major, packs) in _PACKS_DROPPED:
-        if _major(tfm) >= major:
-            for pack in packs:
-                band.pop(pack)
 
     return band
 

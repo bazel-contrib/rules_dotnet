@@ -18,11 +18,12 @@ load(
     "targets_windows",
     "to_rlocation_path",
 )
-load("//dotnet/private:providers.bzl", "DotnetApphostPackInfo", "DotnetAssemblyRuntimeInfo", "DotnetBinaryInfo", "DotnetNativeToolsInfo", "DotnetRuntimePackInfo", "DotnetTargetingPackInfo")
+load("//dotnet/private:providers.bzl", "DotnetApphostPackInfo", "DotnetAssemblyRuntimeInfo", "DotnetBinaryInfo", "DotnetNativeToolsInfo", "DotnetRuntimePackInfo", "DotnetTargetingPackInfo", "StaticWebAssetsInfo")
 load("//dotnet/private/icu:settings.bzl", "icu_files", "icu_launcher_environment")
 load("//dotnet/private/rules/common:netfx.bzl", "satellite_path", "stage_netfx_application")
 load(
     "//dotnet/private/rules/common:static_web_assets.bzl",
+    "PACKAGE_CONTENT_ROOT",
     "WEB_ROOT",
     "collect_static_web_assets",
     "endpoints_manifest_action",
@@ -251,7 +252,25 @@ def _stage_native_libraries(ctx, out_dir, runtime_provider, transitive_runtime_d
             staged.append(link)
     return staged
 
-def _stage_static_web_assets(ctx, out_dir, assembly_name, generated_assets):
+def _add_web_framework_scripts(ctx, static_web_assets_info, reserved):
+    """Adds the Blazor scripts, which MSBuild serves from a web application that has `.razor` files of its own."""
+    if not [src for src in ctx.files.srcs if src.extension == "razor"]:
+        return static_web_assets_info
+
+    # From .NET 11 the application can also depend on the package that has them.
+    served = {asset.serving_path: None for asset in static_web_assets_info.assets.to_list()}
+    scripts = []
+    for file in ctx.files._web_framework_assets:
+        (_, packaged, path) = file.short_path.rpartition("/{}/".format(PACKAGE_CONTENT_ROOT))
+        if not packaged:
+            if file.basename not in ["blazor.server.js", "blazor.web.js"]:
+                continue
+            path = "_framework/" + file.basename
+        if path not in served and "{}/{}".format(WEB_ROOT, path).lower() not in reserved:
+            scripts.append(struct(file = file, serving_path = path, scoped_css_bundle = False))
+    return StaticWebAssetsInfo(assets = depset(scripts, transitive = [static_web_assets_info.assets]))
+
+def _stage_static_web_assets(ctx, out_dir, assembly_name, generated_assets, reserved):
     """Lays out the servable tree next to the binary, so `bazel run` serves what a publish would.
 
     Returns:
@@ -270,7 +289,8 @@ def _stage_static_web_assets(ctx, out_dir, assembly_name, generated_assets):
         ctx.actions,
         label = ctx.label,
         out_dir = out_dir,
-        assets_info = static_web_assets_info,
+        # As in MSBuild, a target that depends on this one does not get the scripts.
+        assets_info = _add_web_framework_scripts(ctx, static_web_assets_info, reserved),
     )
     if not static_web_assets:
         return (static_web_assets_info, [])
@@ -365,7 +385,7 @@ def build_binary(ctx, compile_action, toolchain, runtime_toolchain = None, winex
     # .NET Framework loads native libraries from beside the executable, where
     # they are staged with the rest.
     native_libraries = [] if is_netfx else _stage_native_libraries(ctx, out_dir, runtime_provider, transitive_runtime_deps)
-    (static_web_assets_info, static_web_files) = _stage_static_web_assets(ctx, out_dir, assembly_name, generated_assets)
+    (static_web_assets_info, static_web_files) = _stage_static_web_assets(ctx, out_dir, assembly_name, generated_assets, reserved)
     served = [entry.file for entry in static_web_files]
 
     # Assemblies a tool of ours compiles against from the toolchain rather than

@@ -59,9 +59,8 @@ assemblies from the registered SDK.
 
 Only these need a release of rules_dotnet:
 
-1. A release that ships a kind of pack the earlier ones did not, or stops
-   needing one: `_PACKS_SINCE` and `_PACKS_DROPPED` in `pack_bands.bzl`, and the
-   tests under `dotnet/private/tests/packs`.
+1. A release that ships a kind of pack the earlier ones did not: `_PACKS_SINCE`
+   in `pack_bands.bzl`, and the tests under `dotnet/private/tests/packs`.
 2. A release that changes what a feature reads out of a pack. .NET 11, for one,
    moved `blazor.webassembly.js` from `Microsoft.AspNetCore.App.Internal.Assets`
    into the application's own `Microsoft.AspNetCore.Components.WebAssembly`, and

@@ -27,7 +27,6 @@ load(
     "targeting_packs",
     "wasm_pack_tfms",
     "wasm_runtime_pack",
-    "wasm_tool_pack_names",
     "wasm_tool_packs",
 )
 
@@ -397,9 +396,6 @@ def _wasm_test_impl(ctx):
         wasm_tool_packs("net10.0", bands = _BANDS),
     )
 
-    # .NET 11 serves the starter script from the application's own package.
-    asserts.equals(env, ["wasm_sdk", "illink", "devserver"], wasm_tool_pack_names("net11.0"))
-
     for tfm in ["netcoreapp3.1", "net5.0", "net9.0"]:
         asserts.equals(
             env,
@@ -432,12 +428,11 @@ def _sdk_bands_test_impl(ctx):
     asserts.equals(env, "net11.0", sdk_band_tfms("net11.0")[-1])
     asserts.equals(env, SDK_BAND_TFMS, sdk_band_tfms(SDK_BAND_TFMS[-1]))
 
-    # A release declared ahead ships the packs the newest spelled out does:
-    # .NET 10's, less the internal assets .NET 11 no longer needs.
+    # A release declared ahead ships the packs the newest spelled out does.
     for tfm in _DECLARED_AHEAD:
         asserts.equals(
             env,
-            sorted([field for field in PACK_BANDS["net10.0"] if field != "internal_assets"]),
+            sorted(PACK_BANDS["net10.0"].keys()),
             sorted(PACK_BANDS[tfm].keys()),
             tfm,
         )

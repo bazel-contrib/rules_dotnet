@@ -28,6 +28,7 @@ public static class Program
             "wwwroot/app.css.gz",
             "wwwroot/app.css.br",
             "wwwroot/_content/lib/css/site.css",
+            "wwwroot/_framework/blazor.web.js",
             "app_to_publish.staticwebassets.endpoints.json",
         })
         {

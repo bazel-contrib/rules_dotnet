@@ -65,6 +65,9 @@ public static class Program
             var compressed = await Get(client, "app.css", acceptEncoding: "br");
             Expect(compressed.ContentEncoding == "br", $"negotiated encoding: {compressed.ContentEncoding}");
 
+            // Since .NET 10 the Blazor script is a static asset as well.
+            await Get(client, "_framework/blazor.web.js");
+
             // An ETag is content derived, so an unchanged asset is not resent.
             var conditional = await GetIfNoneMatch(client, "app.css", site.ETag is null ? "" : (await Get(client, "app.css")).ETag!);
             Expect(conditional == HttpStatusCode.NotModified, $"conditional request: {conditional}");

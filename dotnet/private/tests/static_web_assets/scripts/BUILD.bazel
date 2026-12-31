@@ -1,0 +1,35 @@
+load("//dotnet:defs.bzl", "csharp_test", "import_library")
+
+# From .NET 11 `Microsoft.AspNetCore.App.Internal.Assets` serves its scripts from
+# the root like this. This one only has one of the two.
+import_library(
+    name = "package",
+    library_name = "package",
+    static_web_assets = ["staticwebassets/_framework/blazor.web.js"],
+    static_web_assets_base_path = "/",
+    version = "1.0.0",
+)
+
+csharp_test(
+    name = "scripts",
+    srcs = [
+        "Page.razor",
+        "Program.cs",
+    ],
+    project_sdk = "web",
+    target_frameworks = ["net10.0"],
+    deps = [":package"],
+)
+
+csharp_test(
+    name = "content_files",
+    srcs = [
+        "ContentFiles.cs",
+        "Page.razor",
+    ],
+    content_files = ["wwwroot/_framework/blazor.web.js"],
+    project_sdk = "web",
+    # So that there is an endpoint manifest to read, even without any script.
+    static_web_assets = ["wwwroot/app.css"],
+    target_frameworks = ["net11.0"],
+)

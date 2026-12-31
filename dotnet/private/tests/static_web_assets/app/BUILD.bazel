@@ -2,7 +2,10 @@ load("//dotnet:defs.bzl", "csharp_test")
 
 csharp_test(
     name = "app",
-    srcs = ["Program.cs"],
+    srcs = [
+        "Page.razor",
+        "Program.cs",
+    ],
     project_sdk = "web",
     static_web_assets = glob(["wwwroot/**"]),
     target_frameworks = ["net10.0"],
